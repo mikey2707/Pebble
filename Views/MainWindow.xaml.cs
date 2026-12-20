@@ -25,7 +25,7 @@ public partial class MainWindow : Window
     private const double RadialOrbitRadius = 102;
     private const double ButtonSize = 54;
 
-    private readonly WidgetSettings _settings;
+    private WidgetSettings _settings;
     private readonly DispatcherTimer _idleTimer;
     private readonly DispatcherTimer _toastTimer;
     private OutsideClickWatcher? _outsideClickWatcher;
@@ -82,21 +82,7 @@ public partial class MainWindow : Window
         _hwndSource = HwndSource.FromHwnd(helper.Handle);
         _hwndSource?.AddHook(WndProc);
 
-        // Register global hotkey: Alt + Shift + Space (fallback Ctrl + Alt + Space)
-        bool registered = NativeInput.RegisterHotKey(
-            helper.Handle,
-            HotkeyId,
-            NativeInput.MOD_ALT | NativeInput.MOD_SHIFT | NativeInput.MOD_NOREPEAT,
-            NativeInput.VK_SPACE);
-
-        if (!registered)
-        {
-            NativeInput.RegisterHotKey(
-                helper.Handle,
-                HotkeyId,
-                NativeInput.MOD_CONTROL | NativeInput.MOD_ALT | NativeInput.MOD_NOREPEAT,
-                NativeInput.VK_SPACE);
-        }
+        RegisterConfiguredHotkey(helper.Handle);
 
         _outsideClickWatcher = new OutsideClickWatcher(IsScreenPointInsideWheel, () =>
         {
@@ -122,6 +108,84 @@ public partial class MainWindow : Window
         }
 
         return IntPtr.Zero;
+    }
+
+    private void RegisterConfiguredHotkey(IntPtr hwnd)
+    {
+        NativeInput.UnregisterHotKey(hwnd, HotkeyId);
+
+        uint mods = ParseHotkeyModifiers(_settings.HotkeyModifiers);
+        uint vk = ParseHotkeyVirtualKey(_settings.HotkeyKey);
+
+        bool registered = NativeInput.RegisterHotKey(hwnd, HotkeyId, mods | NativeInput.MOD_NOREPEAT, vk);
+        if (!registered)
+        {
+            registered = NativeInput.RegisterHotKey(
+                hwnd,
+                HotkeyId,
+                NativeInput.MOD_ALT | NativeInput.MOD_SHIFT | NativeInput.MOD_NOREPEAT,
+                NativeInput.VK_SPACE);
+        }
+
+        if (!registered)
+        {
+            NativeInput.RegisterHotKey(
+                hwnd,
+                HotkeyId,
+                NativeInput.MOD_CONTROL | NativeInput.MOD_ALT | NativeInput.MOD_NOREPEAT,
+                NativeInput.VK_SPACE);
+        }
+    }
+
+    private static uint ParseHotkeyModifiers(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return NativeInput.MOD_ALT | NativeInput.MOD_SHIFT;
+        uint mods = 0;
+        foreach (string part in text.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (part.Equals("Alt", StringComparison.OrdinalIgnoreCase)) mods |= NativeInput.MOD_ALT;
+            else if (part.Equals("Ctrl", StringComparison.OrdinalIgnoreCase) || part.Equals("Control", StringComparison.OrdinalIgnoreCase)) mods |= NativeInput.MOD_CONTROL;
+            else if (part.Equals("Shift", StringComparison.OrdinalIgnoreCase)) mods |= NativeInput.MOD_SHIFT;
+            else if (part.Equals("Win", StringComparison.OrdinalIgnoreCase)) mods |= 0x0008;
+        }
+        return mods == 0 ? NativeInput.MOD_ALT | NativeInput.MOD_SHIFT : mods;
+    }
+
+    private static uint ParseHotkeyVirtualKey(string? keyName)
+    {
+        if (string.IsNullOrWhiteSpace(keyName)) return NativeInput.VK_SPACE;
+        if (Enum.TryParse<Key>(keyName.Trim(), ignoreCase: true, out var key))
+        {
+            int vk = KeyInterop.VirtualKeyFromKey(key);
+            if (vk > 0) return (uint)vk;
+        }
+        return NativeInput.VK_SPACE;
+    }
+
+    public void ReloadSettings(WidgetSettings updated)
+    {
+        _settings = updated;
+        ApplyTheme();
+        if (_hwndSource is not null)
+        {
+            RegisterConfiguredHotkey(_hwndSource.Handle);
+        }
+        if (_isExpanded)
+        {
+            BuildRadialButtons(_currentMode, animateEntrance: false);
+        }
+        _quickNoteWindow?.ApplyTheme(_settings.IsDarkTheme);
+        _geminiAskWindow?.ApplySettings(_settings);
+        if (!_settings.IdleFadeEnabled)
+        {
+            _idleTimer.Stop();
+            AnimateOpacity(FloatingOrb, 1.0, 200);
+        }
+        else
+        {
+            ResetIdleFadeTimer();
+        }
+        ShowToast("Settings reloaded");
     }
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -334,7 +398,7 @@ public partial class MainWindow : Window
                 new()
                 {
                     Id = "tool-gemini-ask",
-                    Title = "Gemini Ask",
+                    Title = $"{GetAiAppName()} Ask",
                     Subtitle = "Quick search bar",
                     IconData = Icons.Search,
                     AccentColor = ColorFromHex("#6366F1"),
@@ -380,7 +444,7 @@ public partial class MainWindow : Window
                     OnPrimaryClick = () =>
                     {
                         CollapseWheel();
-                        ToolLauncher.OpenTerminal();
+                        ToolLauncher.OpenTerminal(_settings);
                     }
                 },
                 new()
@@ -393,7 +457,7 @@ public partial class MainWindow : Window
                     OnPrimaryClick = () =>
                     {
                         CollapseWheel();
-                        ToolLauncher.OpenCalculator();
+                        ToolLauncher.OpenCalculator(_settings);
                     }
                 },
                 new()
@@ -451,7 +515,7 @@ public partial class MainWindow : Window
                 new()
                 {
                     Id = "main-gemini",
-                    Title = "Gemini",
+                    Title = GetAiAppName(),
                     Subtitle = "L: App • R: Ask",
                     IconData = Icons.GeminiSpark,
                     AccentColor = ColorFromHex("#6366F1"),
@@ -459,7 +523,7 @@ public partial class MainWindow : Window
                     OnPrimaryClick = () =>
                     {
                         CollapseWheel();
-                        ToolLauncher.LaunchGeminiDesktop();
+                        ToolLauncher.LaunchAiDesktop(_settings);
                     },
                     OnSecondaryClick = () =>
                     {
@@ -551,10 +615,47 @@ public partial class MainWindow : Window
         };
     }
 
+    private string GetAiAppName() =>
+        string.IsNullOrWhiteSpace(_settings.AiAppName) ? "Gemini" : _settings.AiAppName.Trim();
+
+    private RadialAction ApplyCustomOverride(RadialAction action)
+    {
+        var custom = _settings.CustomSlots?.FirstOrDefault(
+            s => string.Equals(s.SlotId, action.Id, StringComparison.OrdinalIgnoreCase));
+        if (custom is null || string.IsNullOrWhiteSpace(custom.Command))
+        {
+            return action;
+        }
+
+        MediaColor accent = action.AccentColor;
+        if (!string.IsNullOrWhiteSpace(custom.AccentHex))
+        {
+            try { accent = ColorFromHex(custom.AccentHex); } catch { }
+        }
+
+        string cmd = custom.Command;
+        string? args = custom.Arguments;
+
+        return new RadialAction
+        {
+            Id = action.Id,
+            Title = string.IsNullOrWhiteSpace(custom.Title) ? action.Title : custom.Title.Trim(),
+            Subtitle = string.IsNullOrWhiteSpace(custom.Subtitle) ? "Custom app" : custom.Subtitle.Trim(),
+            IconData = action.IconData,
+            AccentColor = accent,
+            OnPrimaryClick = () =>
+            {
+                CollapseWheel();
+                ToolLauncher.LaunchCustomCommand(cmd, args);
+            },
+            OnSecondaryClick = action.OnSecondaryClick
+        };
+    }
+
     private void BuildRadialButtons(WheelMode mode, bool animateEntrance)
     {
         RadialItemsCanvas.Children.Clear();
-        var actions = GetActionsForMode(mode);
+        var actions = GetActionsForMode(mode).Select(ApplyCustomOverride).ToList();
         int count = actions.Count;
         bool dark = _settings.IsDarkTheme;
 
@@ -1065,12 +1166,12 @@ public partial class MainWindow : Window
     {
         if (_geminiAskWindow is null)
         {
-            _geminiAskWindow = new GeminiAskWindow(_settings.IsDarkTheme, msg => ShowToast(msg, ColorFromHex("#6366F1")));
+            _geminiAskWindow = new GeminiAskWindow(_settings, msg => ShowToast(msg, ColorFromHex("#6366F1")));
             _geminiAskWindow.Closed += (_, _) => _geminiAskWindow = null;
         }
 
         PositionCompanionWindow(_geminiAskWindow, _geminiAskWindow.Width, _geminiAskWindow.Height);
-        _geminiAskWindow.ApplyTheme(_settings.IsDarkTheme);
+        _geminiAskWindow.ApplySettings(_settings);
         _geminiAskWindow.RefreshClipboardBadge();
         _geminiAskWindow.Show();
         _geminiAskWindow.Activate();

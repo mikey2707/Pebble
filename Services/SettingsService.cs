@@ -14,7 +14,7 @@ public static class SettingsService
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "Pebble");
 
-    private static string SettingsPath => Path.Combine(DataDirectory, "settings.json");
+    public static string SettingsPath => Path.Combine(DataDirectory, "settings.json");
     public static string ScratchpadPath => Path.Combine(DataDirectory, "scratchpad.txt");
 
     private static readonly JsonSerializerOptions JsonOptions = new()

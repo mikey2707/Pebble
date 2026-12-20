@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using Pebble.Models;
 using Pebble.Services;
 using MediaColor = System.Windows.Media.Color;
 
@@ -10,12 +11,25 @@ namespace Pebble.Views;
 public partial class GeminiAskWindow : Window
 {
     private readonly Action<string> _notify;
+    private WidgetSettings _settings;
 
-    public GeminiAskWindow(bool isDark, Action<string> notify)
+    public GeminiAskWindow(WidgetSettings settings, Action<string> notify)
     {
+        _settings = settings;
         _notify = notify;
         InitializeComponent();
-        ApplyTheme(isDark);
+        ApplySettings(settings);
+    }
+
+    public void ApplySettings(WidgetSettings settings)
+    {
+        _settings = settings;
+        string appName = string.IsNullOrWhiteSpace(settings.AiAppName) ? "Gemini" : settings.AiAppName.Trim();
+        Title = $"Ask {appName}";
+        TitleText.Text = $"Ask {appName}";
+        PlaceholderText.Text = $"Type a prompt and press Enter to paste into {appName}...";
+        HintText.Text = $"Enter: Copy & Open {appName} App";
+        ApplyTheme(settings.IsDarkTheme);
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -125,19 +139,21 @@ public partial class GeminiAskWindow : Window
     private void OpenWebBtn_Click(object sender, MouseButtonEventArgs e)
     {
         string query = PromptBox.Text.Trim();
+        string appName = string.IsNullOrWhiteSpace(_settings.AiAppName) ? "Gemini" : _settings.AiAppName.Trim();
         if (!string.IsNullOrEmpty(query))
         {
             try { System.Windows.Clipboard.SetText(query); } catch { }
             PromptBox.Clear();
-            _notify("Prompt copied — opening Gemini Web");
+            _notify($"Prompt copied — opening {appName} Web");
         }
         Hide();
-        ToolLauncher.LaunchGeminiWeb();
+        ToolLauncher.LaunchAiWeb(_settings);
     }
 
     private async Task SendPromptToGeminiAsync()
     {
         string query = PromptBox.Text.Trim();
+        string appName = string.IsNullOrWhiteSpace(_settings.AiAppName) ? "Gemini" : _settings.AiAppName.Trim();
         Hide();
 
         if (!string.IsNullOrEmpty(query))
@@ -151,16 +167,16 @@ public partial class GeminiAskWindow : Window
                 // Ignore clipboard lock race
             }
             PromptBox.Clear();
-            ToolLauncher.LaunchGeminiDesktop();
+            ToolLauncher.LaunchAiDesktop(_settings);
 
-            // Wait briefly for Gemini Desktop window to activate, then paste prompt cleanly
+            // Wait briefly for AI desktop window to activate, then paste prompt cleanly
             await Task.Delay(550);
             NativeInput.SendCtrlV();
-            _notify("Pasted prompt into Gemini");
+            _notify($"Pasted prompt into {appName}");
         }
         else
         {
-            ToolLauncher.LaunchGeminiDesktop();
+            ToolLauncher.LaunchAiDesktop(_settings);
         }
     }
 

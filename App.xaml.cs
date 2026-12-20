@@ -121,6 +121,24 @@ public partial class App : System.Windows.Application
 
         menu.Items.Add(new Forms.ToolStripSeparator());
 
+        var editSettingsItem = new Forms.ToolStripMenuItem("Customize Settings (JSON)...");
+        editSettingsItem.Click += (_, _) => Dispatcher.Invoke(() =>
+        {
+            SettingsService.Save(_settings);
+            ToolLauncher.LaunchCustomCommand(SettingsService.SettingsPath);
+        });
+        menu.Items.Add(editSettingsItem);
+
+        var reloadSettingsItem = new Forms.ToolStripMenuItem("Reload Settings");
+        reloadSettingsItem.Click += (_, _) => Dispatcher.Invoke(() =>
+        {
+            _settings = SettingsService.Load();
+            _mainWindow?.ReloadSettings(_settings);
+        });
+        menu.Items.Add(reloadSettingsItem);
+
+        menu.Items.Add(new Forms.ToolStripSeparator());
+
         var quitItem = new Forms.ToolStripMenuItem("Quit Pebble");
         quitItem.Click += (_, _) => Dispatcher.Invoke(ExitApp);
         menu.Items.Add(quitItem);

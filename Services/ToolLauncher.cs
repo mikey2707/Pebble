@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using Pebble.Models;
 
 namespace Pebble.Services;
 
@@ -50,22 +51,36 @@ public static class ToolLauncher
         }
     }
 
-    public static bool LaunchGeminiDesktop()
+    public static bool LaunchAiDesktop(WidgetSettings? settings = null)
     {
-        // Try launching the installed Gemini desktop app directly (handles single-instance activation too)
+        string customPath = Environment.ExpandEnvironmentVariables(settings?.AiAppPath ?? string.Empty).Trim();
+        if (!string.IsNullOrWhiteSpace(customPath))
+        {
+            try
+            {
+                if (File.Exists(customPath))
+                {
+                    string procName = Path.GetFileNameWithoutExtension(customPath);
+                    NativeInput.TryFocusWindowByProcessName(procName);
+                    Process.Start(new ProcessStartInfo(customPath) { UseShellExecute = true });
+                    return true;
+                }
+                Process.Start(new ProcessStartInfo(customPath) { UseShellExecute = true });
+                return true;
+            }
+            catch
+            {
+                // Fall through to web URL
+            }
+        }
+
+        // Default: Google Gemini Desktop App if installed
         if (File.Exists(GeminiDesktopExe))
         {
             try
             {
-                if (!NativeInput.TryFocusWindowByProcessName("Gemini"))
-                {
-                    Process.Start(new ProcessStartInfo(GeminiDesktopExe) { UseShellExecute = true });
-                }
-                else
-                {
-                    // Also trigger launcher in case Gemini is minimized to tray / hidden window
-                    Process.Start(new ProcessStartInfo(GeminiDesktopExe) { UseShellExecute = true });
-                }
+                NativeInput.TryFocusWindowByProcessName("Gemini");
+                Process.Start(new ProcessStartInfo(GeminiDesktopExe) { UseShellExecute = true });
                 return true;
             }
             catch
@@ -84,20 +99,46 @@ public static class ToolLauncher
         }
         catch
         {
-            LaunchGeminiWeb();
+            LaunchAiWeb(settings);
             return false;
         }
     }
 
-    public static void LaunchGeminiWeb()
+    public static bool LaunchGeminiDesktop() => LaunchAiDesktop(null);
+
+    public static void LaunchAiWeb(WidgetSettings? settings = null)
     {
+        string url = string.IsNullOrWhiteSpace(settings?.AiWebUrl)
+            ? "https://gemini.google.com/app"
+            : settings.AiWebUrl.Trim();
         try
         {
-            Process.Start(new ProcessStartInfo("https://gemini.google.com/app") { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         }
         catch
         {
             // Ignore
+        }
+    }
+
+    public static void LaunchGeminiWeb() => LaunchAiWeb(null);
+
+    public static void LaunchCustomCommand(string command, string? arguments = null)
+    {
+        if (string.IsNullOrWhiteSpace(command)) return;
+        string expanded = Environment.ExpandEnvironmentVariables(command.Trim());
+        try
+        {
+            var psi = new ProcessStartInfo(expanded) { UseShellExecute = true };
+            if (!string.IsNullOrWhiteSpace(arguments))
+            {
+                psi.Arguments = Environment.ExpandEnvironmentVariables(arguments);
+            }
+            Process.Start(psi);
+        }
+        catch
+        {
+            // Ignore invalid custom target
         }
     }
 
@@ -137,23 +178,18 @@ public static class ToolLauncher
         }
     }
 
-    public static void OpenCalculator()
+    public static void OpenCalculator(WidgetSettings? settings = null)
     {
-        try
-        {
-            Process.Start(new ProcessStartInfo("calc.exe") { UseShellExecute = true });
-        }
-        catch
-        {
-            // Ignore
-        }
+        string cmd = string.IsNullOrWhiteSpace(settings?.CalculatorCommand) ? "calc.exe" : settings.CalculatorCommand;
+        LaunchCustomCommand(cmd);
     }
 
-    public static void OpenTerminal()
+    public static void OpenTerminal(WidgetSettings? settings = null)
     {
+        string cmd = string.IsNullOrWhiteSpace(settings?.TerminalCommand) ? "wt.exe" : settings.TerminalCommand;
         try
         {
-            Process.Start(new ProcessStartInfo("wt.exe") { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(Environment.ExpandEnvironmentVariables(cmd)) { UseShellExecute = true });
         }
         catch
         {
