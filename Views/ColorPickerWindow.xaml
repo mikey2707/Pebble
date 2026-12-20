@@ -1,0 +1,96 @@
+<Window x:Class="Pebble.Views.ColorPickerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Cursor="Cross"
+        FontFamily="{StaticResource MacFont}"
+        MouseMove="Window_MouseMove"
+        MouseLeftButtonDown="Window_MouseLeftButtonDown"
+        MouseRightButtonDown="Window_MouseRightButtonDown"
+        KeyDown="Window_KeyDown">
+
+    <Canvas x:Name="OverlayCanvas" ClipToBounds="True">
+        <!-- Frozen desktop capture so hover states stay steady -->
+        <Image x:Name="DesktopImage" Stretch="Fill" />
+
+        <!-- Floating macOS Magnifying Loupe -->
+        <StackPanel x:Name="LoupePanel"
+                    IsHitTestVisible="False"
+                    Visibility="Collapsed">
+            <Grid Width="116" Height="116" HorizontalAlignment="Center">
+                <!-- Circular zoomed preview -->
+                <Ellipse Width="112" Height="112">
+                    <Ellipse.Effect>
+                        <DropShadowEffect Color="#000000" BlurRadius="20" ShadowDepth="5" Opacity="0.55" />
+                    </Ellipse.Effect>
+                    <Ellipse.Fill>
+                        <ImageBrush x:Name="LoupeBrush"
+                                    Stretch="UniformToFill"
+                                    RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                    </Ellipse.Fill>
+                </Ellipse>
+
+                <!-- Color-matched outer ring -->
+                <Ellipse x:Name="LoupeColorRing"
+                         Width="112"
+                         Height="112"
+                         Stroke="#38BDF8"
+                         StrokeThickness="4" />
+
+                <!-- Specular inner rim -->
+                <Ellipse Width="106"
+                         Height="106"
+                         Stroke="#99FFFFFF"
+                         StrokeThickness="1" />
+
+                <!-- Center target pixel reticle -->
+                <Border Width="11"
+                        Height="11"
+                        BorderBrush="#FFFFFF"
+                        BorderThickness="1.5"
+                        CornerRadius="2"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+                    <Border BorderBrush="#CC000000" BorderThickness="1" />
+                </Border>
+            </Grid>
+
+            <!-- Frosted HEX & RGB Readout Pill -->
+            <Border Margin="0,8,0,0"
+                    Padding="12,6"
+                    CornerRadius="14"
+                    Background="#E8141720"
+                    BorderBrush="#44FFFFFF"
+                    BorderThickness="1"
+                    HorizontalAlignment="Center">
+                <Border.Effect>
+                    <DropShadowEffect Color="#000000" BlurRadius="14" ShadowDepth="4" Opacity="0.45" />
+                </Border.Effect>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse x:Name="SwatchDot"
+                             Width="12"
+                             Height="12"
+                             Margin="0,0,8,0"
+                             Stroke="#88FFFFFF"
+                             StrokeThickness="1" />
+                    <StackPanel>
+                        <TextBlock x:Name="HexText"
+                                   Text="#38BDF8"
+                                   Foreground="#F8FAFC"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold" />
+                        <TextBlock x:Name="RgbText"
+                                   Text="56, 189, 248"
+                                   Foreground="#94A3B8"
+                                   FontSize="10" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </Canvas>
+</Window>
