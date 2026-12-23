@@ -34,6 +34,7 @@ public static class SettingsService
                 if (settings is not null)
                 {
                     settings.StartWithWindows = IsStartupEnabled();
+                    settings.EnsureDefaultSlots();
                     return settings;
                 }
             }
@@ -43,10 +44,26 @@ public static class SettingsService
             // Fall back to defaults on corrupted config
         }
 
-        return new WidgetSettings
+        var fallback = new WidgetSettings
         {
             StartWithWindows = IsStartupEnabled()
         };
+        fallback.EnsureDefaultSlots();
+        return fallback;
+    }
+
+    public static void ExportToFile(WidgetSettings settings, string filePath)
+    {
+        string json = JsonSerializer.Serialize(settings, JsonOptions);
+        File.WriteAllText(filePath, json);
+    }
+
+    public static WidgetSettings? ImportFromFile(string filePath)
+    {
+        string json = File.ReadAllText(filePath);
+        var imported = JsonSerializer.Deserialize<WidgetSettings>(json);
+        imported?.EnsureDefaultSlots();
+        return imported;
     }
 
     public static void Save(WidgetSettings settings)

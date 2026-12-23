@@ -14,6 +14,7 @@ public partial class App : System.Windows.Application
     private Mutex? _singleInstanceMutex;
     private Forms.NotifyIcon? _trayIcon;
     private MainWindow? _mainWindow;
+    private SettingsWindow? _settingsWindow;
     private WidgetSettings _settings = new();
 
     protected override void OnStartup(StartupEventArgs e)
@@ -28,11 +29,15 @@ public partial class App : System.Windows.Application
         }
 
         _settings = SettingsService.Load();
-        _mainWindow = new MainWindow(_settings);
+        _mainWindow = new MainWindow(_settings, OpenSettingsWindow);
 
         if (e.Args.Any(a => a.Equals("--open", StringComparison.OrdinalIgnoreCase)))
         {
             _mainWindow.Loaded += (_, _) => _mainWindow.ToggleWheelFromExternal();
+        }
+        else if (e.Args.Any(a => a.Equals("--settings", StringComparison.OrdinalIgnoreCase)))
+        {
+            _mainWindow.Loaded += (_, _) => OpenSettingsWindow();
         }
 
         _mainWindow.Show();
@@ -53,24 +58,80 @@ public partial class App : System.Windows.Application
         SetupTrayIcon();
     }
 
+    private void OpenSettingsWindow()
+    {
+        if (_settingsWindow is { IsVisible: true })
+        {
+            _settingsWindow.Activate();
+            return;
+        }
+
+        var latest = _mainWindow?.CurrentSettings ?? _settings;
+        _settingsWindow = new SettingsWindow(latest, updated =>
+        {
+            _settings = updated;
+            _mainWindow?.ReloadSettings(_settings, showToast: true);
+            UpdateTrayTooltip();
+        });
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Show();
+        _settingsWindow.Activate();
+    }
+
+    private void UpdateTrayTooltip()
+    {
+        if (_trayIcon is null) return;
+        bool paused = _mainWindow?.IsPaused == true;
+        string hotkey = $"{_settings.HotkeyModifiers}+{_settings.HotkeyKey}";
+        string tip = paused
+            ? "Pebble (Paused) — Right-click to resume"
+            : $"Pebble — Hold Middle Mouse or {hotkey}";
+        _trayIcon.Text = tip.Length > 63 ? tip[..63] : tip;
+    }
+
     private void SetupTrayIcon()
     {
         _trayIcon = new Forms.NotifyIcon
         {
             Icon = LoadPebbleTrayIcon(),
-            Text = "Pebble — Click to toggle wheel (Alt+Shift+Space)",
             Visible = true
         };
+        UpdateTrayTooltip();
 
         var menu = new Forms.ContextMenuStrip();
 
-        var toggleWheelItem = new Forms.ToolStripMenuItem("Toggle Radial Wheel  (Alt+Shift+Space)");
+        var toggleWheelItem = new Forms.ToolStripMenuItem("Toggle Radial Wheel");
         toggleWheelItem.Click += (_, _) => Dispatcher.Invoke(() => _mainWindow?.ToggleWheelFromExternal());
         menu.Items.Add(toggleWheelItem);
 
-        var showHideItem = new Forms.ToolStripMenuItem("Show / Hide Pebble");
-        showHideItem.Click += (_, _) => Dispatcher.Invoke(() => _mainWindow?.ToggleOrbVisibility());
-        menu.Items.Add(showHideItem);
+        var settingsItem = new Forms.ToolStripMenuItem("Settings & Wheel Customizer...");
+        settingsItem.Click += (_, _) => Dispatcher.Invoke(OpenSettingsWindow);
+        menu.Items.Add(settingsItem);
+
+        var pauseItem = new Forms.ToolStripMenuItem("Pause Pebble (Games / CAD)")
+        {
+            CheckOnClick = true
+        };
+        pauseItem.Click += (_, _) => Dispatcher.Invoke(() =>
+        {
+            _mainWindow?.SetPaused(pauseItem.Checked);
+            UpdateTrayTooltip();
+        });
+        menu.Items.Add(pauseItem);
+
+        menu.Items.Add(new Forms.ToolStripSeparator());
+
+        var showFloatingItem = new Forms.ToolStripMenuItem("Show Floating Pebble Icon")
+        {
+            Checked = _settings.ShowFloatingPebble,
+            CheckOnClick = true
+        };
+        showFloatingItem.Click += (_, _) => Dispatcher.Invoke(() =>
+        {
+            _mainWindow?.ToggleOrbVisibility();
+            _settings = _mainWindow?.CurrentSettings ?? _settings;
+        });
+        menu.Items.Add(showFloatingItem);
 
         var centerItem = new Forms.ToolStripMenuItem("Reset Pebble Position");
         centerItem.Click += (_, _) => Dispatcher.Invoke(() => _mainWindow?.ResetOrbPosition());
@@ -83,10 +144,7 @@ public partial class App : System.Windows.Application
             Checked = _settings.IsDarkTheme,
             CheckOnClick = true
         };
-        themeItem.Click += (_, _) => Dispatcher.Invoke(() =>
-        {
-            _mainWindow?.SetDarkTheme(themeItem.Checked);
-        });
+        themeItem.Click += (_, _) => Dispatcher.Invoke(() => _mainWindow?.SetDarkTheme(themeItem.Checked));
         menu.Items.Add(themeItem);
 
         var idleFadeItem = new Forms.ToolStripMenuItem("Fade Pebble When Idle")
@@ -94,10 +152,7 @@ public partial class App : System.Windows.Application
             Checked = _settings.IdleFadeEnabled,
             CheckOnClick = true
         };
-        idleFadeItem.Click += (_, _) => Dispatcher.Invoke(() =>
-        {
-            _mainWindow?.SetIdleFade(idleFadeItem.Checked);
-        });
+        idleFadeItem.Click += (_, _) => Dispatcher.Invoke(() => _mainWindow?.SetIdleFade(idleFadeItem.Checked));
         menu.Items.Add(idleFadeItem);
 
         var startupItem = new Forms.ToolStripMenuItem("Launch on Windows Startup")
@@ -121,33 +176,18 @@ public partial class App : System.Windows.Application
 
         menu.Items.Add(new Forms.ToolStripSeparator());
 
-        var editSettingsItem = new Forms.ToolStripMenuItem("Customize Settings (JSON)...");
-        editSettingsItem.Click += (_, _) => Dispatcher.Invoke(() =>
-        {
-            SettingsService.Save(_settings);
-            ToolLauncher.LaunchCustomCommand(SettingsService.SettingsPath);
-        });
-        menu.Items.Add(editSettingsItem);
-
-        var reloadSettingsItem = new Forms.ToolStripMenuItem("Reload Settings");
-        reloadSettingsItem.Click += (_, _) => Dispatcher.Invoke(() =>
-        {
-            _settings = SettingsService.Load();
-            _mainWindow?.ReloadSettings(_settings);
-        });
-        menu.Items.Add(reloadSettingsItem);
-
-        menu.Items.Add(new Forms.ToolStripSeparator());
-
         var quitItem = new Forms.ToolStripMenuItem("Quit Pebble");
         quitItem.Click += (_, _) => Dispatcher.Invoke(ExitApp);
         menu.Items.Add(quitItem);
 
         menu.Opening += (_, _) =>
         {
-            themeItem.Checked = _settings.IsDarkTheme;
-            idleFadeItem.Checked = _settings.IdleFadeEnabled;
-            startupItem.Checked = _settings.StartWithWindows;
+            var cur = _mainWindow?.CurrentSettings ?? _settings;
+            pauseItem.Checked = _mainWindow?.IsPaused == true;
+            showFloatingItem.Checked = cur.ShowFloatingPebble;
+            themeItem.Checked = cur.IsDarkTheme;
+            idleFadeItem.Checked = cur.IdleFadeEnabled;
+            startupItem.Checked = cur.StartWithWindows;
         };
 
         _trayIcon.ContextMenuStrip = menu;
@@ -193,6 +233,7 @@ public partial class App : System.Windows.Application
             _trayIcon.Dispose();
             _trayIcon = null;
         }
+        _settingsWindow?.Close();
         _mainWindow?.CleanupAndClose();
         _singleInstanceMutex?.Dispose();
         Shutdown();

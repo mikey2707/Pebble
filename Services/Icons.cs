@@ -5,87 +5,142 @@ namespace Pebble.Services;
 /// </summary>
 public static class Icons
 {
-    // Scissors / Snipping Tool
     public const string Scissors =
         "M9.64,7.64C9.87,7.14 10,6.59 10,6A4,4 0 0,0 6,2A4,4 0 0,0 2,6A4,4 0 0,0 6,10C6.59,10 7.14,9.87 7.64,9.64L10,12L7.64,14.36C7.14,14.13 6.59,14 6,14A4,4 0 0,0 2,18A4,4 0 0,0 6,22A4,4 0 0,0 10,18C10,17.41 9.87,16.86 9.64,16.36L12,14L19,21H22V20L9.64,7.64M6,8A2,2 0 0,1 4,6A2,2 0 0,1 6,4A2,2 0 0,1 8,6A2,2 0 0,1 6,8M6,20A2,2 0 0,1 4,18A2,2 0 0,1 6,16A2,2 0 0,1 8,18A2,2 0 0,1 6,20M12,12.5A0.5,0.5 0 0,1 11.5,12A0.5,0.5 0 0,1 12,11.5A0.5,0.5 0 0,1 12.5,12A0.5,0.5 0 0,1 12,12.5M19,3L13,9L15,11L22,4V3H19Z";
 
-    // Four-point Gemini Sparkle
     public const string GeminiSpark =
         "M12,2C12.8,7.2 16.8,11.2 22,12C16.8,12.8 12.8,16.8 12,22C11.2,16.8 7.2,12.8 2,12C7.2,11.2 11.2,7.2 12,2Z";
 
-    // Clipboard
     public const string Clipboard =
         "M19,3H14.82C14.4,1.84 13.3,1 12,1C10.7,1 9.6,1.84 9.18,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5A2,2 0 0,0 19,3M12,3A1,1 0 0,1 13,4A1,1 0 0,1 12,5A1,1 0 0,1 11,4A1,1 0 0,1 12,3M7,7H17V9H7V7M7,11H17V13H7V11M7,15H14V17H7V15Z";
 
-    // Eyedropper / Color Picker
     public const string Eyedropper =
         "M19.35,11.72L17.22,13.85L15.81,12.43L8.1,20.14L3.5,22L2,20.5L3.86,15.9L11.57,8.19L10.15,6.78L12.28,4.65L19.35,11.72M16.76,3C17.93,1.83 19.83,1.83 21,3C22.17,4.17 22.17,6.07 21,7.24L19.08,9.16L14.84,4.92L16.76,3M5.56,17.03L4.5,19.5L6.97,18.44L14.4,11L13,9.6L5.56,17.03Z";
 
-    // Emoji Smile
     public const string Emoji =
         "M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20M15.5,11A1.5,1.5 0 0,0 17,9.5A1.5,1.5 0 0,0 15.5,8A1.5,1.5 0 0,0 14,9.5A1.5,1.5 0 0,0 15.5,11M8.5,11A1.5,1.5 0 0,0 10,9.5A1.5,1.5 0 0,0 8.5,8A1.5,1.5 0 0,0 7,9.5A1.5,1.5 0 0,0 8.5,11M12,17.5C14.33,17.5 16.31,16.04 17.11,14H6.89C7.69,16.04 9.67,17.5 12,17.5Z";
 
-    // macOS Control Center / Sliders
     public const string Sliders =
         "M7,5H21V7H7V5M3,6A2,2 0 0,1 5,4A2,2 0 0,1 7,6A2,2 0 0,1 5,8A2,2 0 0,1 3,6M3,11H15V13H3V11M17,12A2,2 0 0,1 19,10A2,2 0 0,1 21,12A2,2 0 0,1 19,14A2,2 0 0,1 17,12M11,17H21V19H11V17M7,18A2,2 0 0,1 9,16A2,2 0 0,1 11,18A2,2 0 0,1 9,20A2,2 0 0,1 7,18Z";
 
-    // Quick Note / Sticky Pad
     public const string Note =
         "M19,3H5C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H15L21,15V5C21,3.89 20.1,3 19,3M5,5H19V14H14V19H5V5M7,8V10H17V8H7M7,12V14H12V12H7Z";
 
-    // Tools / Grid Apps
     public const string GridApps =
         "M4,4H10V10H4V4M14,4H20V10H14V4M4,14H10V20H4V14M14,14H20V20H14V14M6,6V8H8V6H6M16,6V8H18V6H16M6,16V18H8V16H6M16,16V18H18V16H16Z";
 
-    // Crop / Region Snip
     public const string Crop =
         "M7,17V1H5V5H1V7H5V17A2,2 0 0,0 7,19H17V23H19V19H23V17H7M19,15V7A2,2 0 0,0 17,5H9V7H17V15H19Z";
 
-    // Video Record
     public const string Record =
         "M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5M10,15A3,3 0 0,1 7,12A3,3 0 0,1 10,9A3,3 0 0,1 13,12A3,3 0 0,1 10,15Z";
 
-    // Timer / Delay Snip
     public const string Timer =
         "M15,1H9V3H15V1M11,14H13V8H11V14M19.03,7.39L20.45,5.97C20,5.46 19.55,5 19.04,4.56L17.62,6C16.07,4.74 14.12,4 12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22C17,22 21,17.97 21,13C21,10.88 20.26,8.93 19.03,7.39M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20Z";
 
-    // Window / Full App
     public const string AppWindow =
         "M4,4H20A2,2 0 0,1 22,6V18A2,2 0 0,1 20,20H4A2,2 0 0,1 2,18V6A2,2 0 0,1 4,4M4,8V18H20V8H4M6,5.5A0.75,0.75 0 0,0 5.25,6.25A0.75,0.75 0 0,0 6,7A0.75,0.75 0 0,0 6.75,6.25A0.75,0.75 0 0,0 6,5.5M8.5,5.5A0.75,0.75 0 0,0 7.75,6.25A0.75,0.75 0 0,0 8.5,7A0.75,0.75 0 0,0 9.25,6.25A0.75,0.75 0 0,0 8.5,5.5Z";
 
-    // Microphone / Voice Typing
     public const string Microphone =
         "M12,2A3,3 0 0,1 15,5V11A3,3 0 0,1 12,14A3,3 0 0,1 9,11V5A3,3 0 0,1 12,2M19,11C19,14.53 16.39,17.44 13,17.93V21H11V17.93C7.61,17.44 5,14.53 5,11H7A5,5 0 0,0 12,16A5,5 0 0,0 17,11H19Z";
 
-    // Activity / Task Manager
     public const string Activity =
         "M22,12H18L15,21L9,3L6,12H2V14H7.44L9,9.32L15,27L19.44,14H22V12Z";
 
-    // Terminal
     public const string Terminal =
         "M20,4H4A2,2 0 0,0 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V6A2,2 0 0,0 20,4M20,18H4V6H20V18M6.41,8.59L9.83,12L6.41,15.41L7.83,16.83L12.66,12L7.83,7.17L6.41,8.59M12,15V17H18V15H12Z";
 
-    // Calculator
     public const string Calculator =
         "M7,2H17A2,2 0 0,1 19,4V20A2,2 0 0,1 17,22H7A2,2 0 0,1 5,20V4A2,2 0 0,1 7,2M7,4V8H17V4H7M7,10V12H9V10H7M11,10V12H13V10H11M15,10V12H17V10H15M7,14V16H9V14H7M11,14V16H13V14H11M15,14V16H17V14H15M7,18V20H9V18H7M11,18V20H17V18H11Z";
 
-    // Volume Mute
     public const string VolumeMute =
         "M12,4L9.91,6.09L12,8.18V4M4.27,3L3,4.27L7.73,9H3V15H7L12,20V13.27L16.25,17.53C15.58,18.04 14.83,18.46 14,18.7V20.77C15.38,20.45 16.63,19.82 17.68,18.96L19.73,21L21,19.73L12,10.73L4.27,3M19,12C19,12.94 18.8,13.82 18.46,14.64L19.97,16.15C20.62,14.91 21,13.5 21,12C21,7.72 18,4.14 14,3.23V5.29C16.89,6.15 19,8.83 19,12M16.5,12C16.5,10.23 15.5,8.71 14,7.97V10.18L16.45,12.63C16.5,12.43 16.5,12.21 16.5,12Z";
 
-    // Lock Screen
     public const string Lock =
         "M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z";
 
-    // Theme Sun/Moon Half Circle
     public const string ThemeToggle =
         "M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4V20A8,8 0 0,1 4,12A8,8 0 0,1 12,4Z";
 
-    // Spotlight Search
     public const string Search =
         "M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z";
 
-    // Back Arrow
     public const string BackArrow =
         "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z";
+
+    public const string Globe =
+        "M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,19.93C7.05,19.44 4,16.08 4,12C4,11.38 4.08,10.79 4.21,10.21L9,15V16A2,2 0 0,0 11,18V19.93M17.9,17.39C17.64,16.58 16.9,16 16,16H15V13A1,1 0 0,0 14,12H8V10H10A1,1 0 0,0 11,9V7H13A2,2 0 0,0 15,5V4.59C17.93,5.78 20,8.65 20,12C20,14.08 19.2,15.97 17.9,17.39Z";
+
+    public const string Folder =
+        "M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z";
+
+    public const string Code =
+        "M14.6,16.6L19.2,12L14.6,7.4L16,6L22,12L16,18L14.6,16.6M9.4,16.6L4.8,12L9.4,7.4L8,6L2,12L8,18L9.4,16.6Z";
+
+    public const string Rocket =
+        "M13.13,22.19L11.5,18.36C13.07,17.78 14.54,17 15.9,16.09L13.13,22.19M5.64,12.5L1.81,10.87L7.91,8.1C7,9.46 6.22,10.93 5.64,12.5M21.61,2.39C21.61,2.39 16.66,1.69 11,7.36C8.85,9.5 7.29,11.96 6.53,13.68L10.32,17.47C12.04,16.71 14.5,15.15 16.64,13C22.31,7.34 21.61,2.39 21.61,2.39M14.54,9.46C13.76,8.68 13.76,7.41 14.54,6.63C15.32,5.85 16.59,5.85 17.37,6.63C18.15,7.41 18.15,8.68 17.37,9.46C16.59,10.24 15.32,10.24 14.54,9.46M4.75,19.25C3.58,20.42 2,21 2,21C2,21 2.58,19.42 3.75,18.25C4.53,17.47 5.79,17.47 6.57,18.25C7.35,19.03 7.35,20.29 6.57,21.07L4.75,19.25Z";
+
+    public const string Music =
+        "M12,3V13.55C11.41,13.21 10.73,13 10,13A4,4 0 0,0 6,17A4,4 0 0,0 10,21A4,4 0 0,0 14,17V7H18V3H12Z";
+
+    public const string Chat =
+        "M20,2H4A2,2 0 0,0 2,4V22L6,18H20A2,2 0 0,0 22,16V4A2,2 0 0,0 20,2M6,9H18V11H6V9M14,14H6V12H14V14M18,8H6V6H18V8Z";
+
+    public const string Keyboard =
+        "M19,10H17V8H19M19,13H17V11H19M16,10H14V8H16M16,13H14V11H16M16,17H8V15H16M7,10H5V8H7M7,13H5V11H7M8,11H10V13H8M8,8H10V10H8M11,11H13V13H11M11,8H13V10H11M20,5H4A2,2 0 0,0 2,7V17A2,2 0 0,0 4,19H20A2,2 0 0,0 22,17V7A2,2 0 0,0 20,5Z";
+
+    public const string SettingsGear =
+        "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z";
+
+    public const string Star =
+        "M12,17.27L18.18,21L16.54,13.97L22,9.24L14.81,8.62L12,2L9.19,8.62L2,9.24L7.45,13.97L5.82,21L12,17.27Z";
+
+    public const string Bolt =
+        "M11,21H10L11,14H6.5C5.92,14 5.93,13.68 6.12,13.34L12.92,3H14L13,10H17.5C18,10 18.06,10.33 17.87,10.66L11,21Z";
+
+    public const string Mail =
+        "M20,8L12,13L4,8V6L12,11L20,6M20,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V6C22,4.89 21.1,4 20,4Z";
+
+    public static readonly IReadOnlyList<(string Key, string Label, string Data)> Catalog = new List<(string, string, string)>
+    {
+        ("scissors", "Snip", Scissors),
+        ("gemini", "Spark", GeminiSpark),
+        ("clipboard", "Clipboard", Clipboard),
+        ("eyedropper", "Picker", Eyedropper),
+        ("emoji", "Emoji", Emoji),
+        ("sliders", "Controls", Sliders),
+        ("note", "Note", Note),
+        ("grid", "Apps", GridApps),
+        ("crop", "Region", Crop),
+        ("record", "Record", Record),
+        ("timer", "Timer", Timer),
+        ("window", "Window", AppWindow),
+        ("globe", "Web", Globe),
+        ("folder", "Folder", Folder),
+        ("code", "Code", Code),
+        ("rocket", "Launch", Rocket),
+        ("terminal", "Terminal", Terminal),
+        ("calculator", "Calc", Calculator),
+        ("keyboard", "Shortcut", Keyboard),
+        ("music", "Music", Music),
+        ("chat", "Chat", Chat),
+        ("mail", "Mail", Mail),
+        ("mic", "Voice", Microphone),
+        ("activity", "Monitor", Activity),
+        ("mute", "Mute", VolumeMute),
+        ("lock", "Lock", Lock),
+        ("theme", "Theme", ThemeToggle),
+        ("search", "Search", Search),
+        ("settings", "Settings", SettingsGear),
+        ("star", "Star", Star),
+        ("bolt", "Quick", Bolt)
+    };
+
+    private static readonly Dictionary<string, string> Lookup =
+        Catalog.ToDictionary(item => item.Key, item => item.Data, StringComparer.OrdinalIgnoreCase);
+
+    public static string Resolve(string? key) =>
+        !string.IsNullOrWhiteSpace(key) && Lookup.TryGetValue(key.Trim(), out string? data)
+            ? data
+            : Star;
 }

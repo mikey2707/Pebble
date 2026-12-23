@@ -166,6 +166,12 @@ public static class ToolLauncher
         NativeInput.SendWinH();
     }
 
+    public static async Task SendCustomShortcutAsync(string shortcut)
+    {
+        await Task.Delay(75);
+        NativeInput.SendShortcutString(shortcut);
+    }
+
     public static void OpenTaskManager()
     {
         try

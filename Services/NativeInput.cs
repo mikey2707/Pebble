@@ -19,6 +19,7 @@ public static class NativeInput
 
     public const ushort VK_SHIFT = 0x10;
     public const ushort VK_CONTROL = 0x11;
+    public const ushort VK_MENU = 0x12; // Alt
     public const ushort VK_RETURN = 0x0D;
     public const ushort VK_ESCAPE = 0x1B;
     public const ushort VK_SPACE = 0x20;
@@ -31,7 +32,11 @@ public static class NativeInput
     public const ushort VK_OEM_PERIOD = 0xBE;
     public const ushort VK_VOLUME_MUTE = 0xAD;
 
+    private const uint INPUT_MOUSE = 0;
     private const uint INPUT_KEYBOARD = 1;
+    private const uint MOUSEEVENTF_MIDDLEDOWN = 0x0020;
+    private const uint MOUSEEVENTF_MIDDLEUP = 0x0040;
+    public static readonly IntPtr PebbleInjectedTag = new(0x50454242); // "PEBB"
     private const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
     private const uint KEYEVENTF_KEYUP = 0x0002;
     private const int SW_RESTORE = 9;
@@ -232,6 +237,93 @@ public static class NativeInput
     public static void SendCtrlV() => SendKeyCombo(VK_CONTROL, VK_V);
     public static void SendEnter() => SendKeyCombo(VK_RETURN);
     public static void ToggleVolumeMute() => SendKeyCombo(VK_VOLUME_MUTE);
+
+    /// <summary>
+    /// Replays a normal middle-mouse click tagged with PebbleInjectedTag so our hook ignores it.
+    /// </summary>
+    public static void ReplayMiddleClick()
+    {
+        var inputs = new INPUT[]
+        {
+            new()
+            {
+                type = INPUT_MOUSE,
+                u = new INPUTUNION
+                {
+                    mi = new MOUSEINPUT
+                    {
+                        dwFlags = MOUSEEVENTF_MIDDLEDOWN,
+                        dwExtraInfo = PebbleInjectedTag
+                    }
+                }
+            },
+            new()
+            {
+                type = INPUT_MOUSE,
+                u = new INPUTUNION
+                {
+                    mi = new MOUSEINPUT
+                    {
+                        dwFlags = MOUSEEVENTF_MIDDLEUP,
+                        dwExtraInfo = PebbleInjectedTag
+                    }
+                }
+            }
+        };
+        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+    }
+
+    /// <summary>
+    /// Parses and sends a human-readable shortcut like "Ctrl+Shift+T", "Win+D", "Alt+F4".
+    /// </summary>
+    public static bool SendShortcutString(string? shortcut)
+    {
+        if (string.IsNullOrWhiteSpace(shortcut)) return false;
+        var keys = new List<ushort>();
+        foreach (string raw in shortcut.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string token = raw.ToUpperInvariant();
+            ushort vk = token switch
+            {
+                "CTRL" or "CONTROL" => VK_CONTROL,
+                "SHIFT" => VK_SHIFT,
+                "ALT" => VK_MENU,
+                "WIN" or "WINDOWS" or "META" => VK_LWIN,
+                "SPACE" => VK_SPACE,
+                "ENTER" or "RETURN" => VK_RETURN,
+                "ESC" or "ESCAPE" => VK_ESCAPE,
+                "TAB" => 0x09,
+                "BACKSPACE" or "BACK" => 0x08,
+                "DELETE" or "DEL" => 0x2E,
+                "UP" => 0x26,
+                "DOWN" => 0x28,
+                "LEFT" => 0x25,
+                "RIGHT" => 0x27,
+                "." or "PERIOD" => VK_OEM_PERIOD,
+                _ => ParseSingleVirtualKey(raw)
+            };
+            if (vk != 0) keys.Add(vk);
+        }
+
+        if (keys.Count == 0) return false;
+        SendKeyCombo(keys.ToArray());
+        return true;
+    }
+
+    private static ushort ParseSingleVirtualKey(string token)
+    {
+        if (token.Length == 1)
+        {
+            char c = char.ToUpperInvariant(token[0]);
+            if (c is >= 'A' and <= 'Z' or >= '0' and <= '9') return (ushort)c;
+        }
+        if (Enum.TryParse<System.Windows.Input.Key>(token, ignoreCase: true, out var wpfKey))
+        {
+            int vk = System.Windows.Input.KeyInterop.VirtualKeyFromKey(wpfKey);
+            if (vk > 0) return (ushort)vk;
+        }
+        return 0;
+    }
 
     public static bool TryFocusWindowByProcessName(string processName)
     {

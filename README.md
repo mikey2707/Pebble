@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/mikey2707/Pebble/releases/latest"><strong>Download Latest Release (.exe)</strong></a>
   ·
-  <a href="#customize-without-coding">Customize Apps</a>
+  <a href="#visual-wheel-customizer">Customize Visually</a>
   ·
   <a href="#build-from-source">Build from Source</a>
 </p>
@@ -22,7 +22,7 @@
 
 1. Go to [**Releases**](https://github.com/mikey2707/Pebble/releases/latest) and download **`Pebble-win-x64.exe`**.
 2. Double-click `Pebble-win-x64.exe` — it is a standalone portable executable (no `.NET` runtime installation required).
-3. Right-click the **Pebble** icon in your System Tray anytime to toggle **Dark Glass / Light Frost**, enable **Launch on Windows Startup**, or customize your apps.
+3. **Hold the Middle Mouse Button** anywhere to spawn Pebble at your cursor, or click the floating Pebble icon on your desktop.
 
 > **Note:** Because Pebble is an unsigned indie executable, Windows SmartScreen may show a one-time *"Windows protected your PC"* prompt — click **More info → Run anyway**, or build directly from source below.
 
@@ -30,25 +30,27 @@
 
 ## Features
 
-- **Floating Glass Pebble** — Floats cleanly anywhere across your monitors, remembers its position, fades softly when idle, and uses `WS_EX_NOACTIVATE` so it never steals focus from the app you're typing in.
-- **Global Hotkey** — Press `Alt + Shift + Space` from anywhere to toggle the radial wheel open or closed (customizable in `settings.json`).
+- **Hold Middle Mouse Gesture ("Hold · Aim · Release")**
+  - Hold your middle mouse wheel (`300 ms` default, configurable `150–800 ms`) to spawn Pebble's circular wheel **right at your cursor**.
+  - Slide toward any tool and release to launch it immediately — or return to the center Pebble hub to cancel cleanly.
+  - **Normal middle-click preserved**: Quick middle-clicks still open and close browser tabs normally.
+  - **Pause Pebble** toggle in the System Tray for games or 3D/CAD apps that use middle-mouse drag.
+- **Floating Glass Pebble & Global Hotkey** — Keep the floating Pebble icon on screen (or hide it for pure cursor-spawn mode), reposition it across multi-monitor setups, or toggle via `Alt + Shift + Space` (customizable). Uses `WS_EX_NOACTIVATE` so Pebble never steals focus from the app you're typing in.
+- **Built-In Visual Wheel Customizer** — Open **Settings & Wheel Customizer** from the System Tray (or *More Tools → Customize*) to click any slot on the circular wheel and customize its action, label, icon, and accent color — no JSON editing required.
 - **Snipping Tool Control** *(12:00 — or right-click the collapsed Pebble)*
-  - **Region Snip** (`ms-screenclip:`, automatically hides Pebble briefly so it never appears in captures)
+  - **Region Snip** (`ms-screenclip:`, auto-hides Pebble briefly so it never photobombs captures)
   - **Screen Record** (`Win + Shift + R`)
   - **3s Delay Snip** (animated `3 → 2 → 1` countdown right inside Pebble)
   - **Snipping Tool App** (`ms-screensketch:` for OCR text extraction, markup & history)
-  - *Tip: Right-click the Snipping Tool icon on the main wheel for an instant region snip.*
 - **AI Assistant / Gemini Integration** *(1:30)*
-  - **Left-click**: Launches or focuses your installed Google Gemini desktop app (falls back to `gemini.google.com`, or any custom AI app/URL you configure).
+  - **Left-click**: Launches or focuses your installed Google Gemini desktop app (or swap to Claude, ChatGPT, Perplexity, or any desktop app/URL in Settings).
   - **Right-click**: Opens a Spotlight-style **Ask** pill to type a prompt and paste it straight into your AI app (with a badge showing if you have a snip or text ready on your clipboard).
-- **Clipboard Control** *(3:00)*
-  - **Left-click**: Opens native Windows Clipboard History (`Win + V`) directly over your active app without stealing focus.
-  - **Right-click**: Strips formatting from clipboard text (Plain Text mode).
+- **Clipboard Control** *(3:00)* — Opens native Windows Clipboard History (`Win + V`) right over your active app without stealing focus (right-click strips formatting to plain text).
 - **Color Picker** *(4:30)* — Built-in magnifying-loupe eyedropper across all monitors; click any pixel to copy its `#HEX` code.
 - **Emoji & GIF Picker** *(6:00)* — Opens native Windows Emoji, GIF & Symbols (`Win + .`).
 - **Control Center** *(7:30)* — Opens Windows 11 Quick Settings (`Win + A`) for Wi-Fi, Bluetooth, volume & brightness.
 - **Quick Note** *(9:00)* — Persistent frosted-glass floating scratchpad auto-saved to `%APPDATA%\Pebble\scratchpad.txt`.
-- **More Tools Sub-Wheel** *(10:30)* — **AI Ask**, **Voice Typing** (`Win + H`), **Task Manager**, **Terminal**, **Calculator**, **Mute Audio**, **Lock PC**, and live **Dark Glass / Light Frost** theme toggle.
+- **More Tools Sub-Wheel** *(10:30)* — **Customize**, **AI Ask**, **Voice Typing** (`Win + H`), **Task Manager**, **Terminal**, **Calculator**, **Mute Audio**, and live **Dark Glass / Light Frost** theme toggle.
 
 ---
 
@@ -56,42 +58,29 @@
 
 | Action | Behavior |
 |---|---|
-| **Left-click Pebble** | Expand / collapse the circular radial wheel |
-| **Drag Pebble** | Reposition anywhere across multi-monitor setups |
-| **Right-click collapsed Pebble** | Jump straight into Snipping Tool modes |
-| **`Alt + Shift + Space`** | Global toggle from any app |
-| **Click outside wheel / Center hub** | Collapse wheel (or return to main wheel from a sub-wheel) |
+| **Hold Middle Mouse (~300 ms)** | Spawn Pebble wheel at cursor → **Aim & Release** to run (center cancels) |
+| **Quick Middle Click** | Normal middle-click (browser tabs & links work untouched) |
+| **Left-click Floating Pebble** | Expand / collapse the circular radial wheel |
+| **Drag Floating Pebble** | Reposition anywhere across multi-monitor setups |
+| **Right-click Floating Pebble** | Jump straight into Snipping Tool modes |
+| **`Alt + Shift + Space`** | Global keyboard toggle (customizable in Settings) |
+| **Tray → Pause Pebble** | Temporarily pause middle-mouse & hotkey triggers (great for gaming) |
 
 ---
 
-## Customize Without Coding
+## Visual Wheel Customizer
 
-Right-click the **Pebble** tray icon → **Customize Settings (JSON)...** to open `%APPDATA%\Pebble\settings.json`, edit it, then click **Reload Settings** from the tray menu (no restart needed).
+Right-click the **Pebble** tray icon → **Settings & Wheel Customizer...** (or click **More Tools → Customize**):
 
-You can customize:
-- **Global hotkey**: `HotkeyModifiers` (`"Alt+Shift"`, `"Ctrl+Alt"`, etc.) and `HotkeyKey` (`"Space"`, `"P"`, etc.)
-- **AI assistant app**: Change `AiAppName`, `AiAppPath`, and `AiWebUrl` to swap Gemini for ChatGPT, Claude, Perplexity, or any desktop/web app
-- **Utility targets**: `TerminalCommand` and `CalculatorCommand`
-- **Remap any wheel slot** via `CustomSlots` (valid IDs: `main-snip`, `main-gemini`, `main-clipboard`, `main-color`, `main-emoji`, `main-quicksettings`, `main-note`, `main-tools`, `tool-terminal`, `tool-calc`, etc.):
-
-```json
-{
-  "HotkeyModifiers": "Ctrl+Alt",
-  "HotkeyKey": "Space",
-  "AiAppName": "Claude",
-  "AiAppPath": "%LOCALAPPDATA%\\AnthropicClaude\\claude.exe",
-  "AiWebUrl": "https://claude.ai",
-  "CustomSlots": [
-    {
-      "SlotId": "tool-calc",
-      "Title": "VS Code",
-      "Subtitle": "Open editor",
-      "Command": "code",
-      "AccentHex": "#38BDF8"
-    }
-  ]
-}
-```
+- **Wheel Customizer tab**: Click any of the 8 circular slots on the interactive wheel preview to pick:
+  - **Built-in Pebble Tool** (22 built-in actions)
+  - **Application / Program (`.exe`)** with a *Browse…* picker & optional arguments
+  - **Website / URL**
+  - **Folder in Explorer** with a *Browse…* folder picker
+  - **Keyboard Shortcut** (e.g., `Win+D`, `Win+E`, `Ctrl+Shift+T`, `Alt+Tab`)
+  - Customize **Label**, **Subtitle**, **Accent Color**, and **Icon** (31 vector icons), reorder slots, load **Starter Presets** (*Default*, *Developer*, *Creator*), or **Import / Export** setups as `.json`.
+- **Gestures & Shortcuts tab**: Toggle Hold Middle Mouse, tune Hold Delay (`150–800 ms`), toggle *Release to Run*, change the global hotkey, and point the AI Assistant button to Gemini, Claude, ChatGPT, or any custom app.
+- **Appearance & System tab**: Switch **Dark Glass / Light Frost**, show/hide the floating Pebble icon, resize the floating Pebble (`48–84 px`), pick opening animation (*Cascade*, *All at once*, *Instant*), and toggle **Launch on Windows Startup**.
 
 ---
 
@@ -116,20 +105,15 @@ dotnet build -c Release
 dotnet publish Pebble.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish/win-x64
 ```
 
-### Want to Add Custom Tools or Icons in Code?
-- **Wheel layout & actions**: `GetActionsForMode()` in `Views/MainWindow.xaml.cs`
-- **App launchers & hotkeys**: `Services/ToolLauncher.cs` and `Services/NativeInput.cs`
-- **Vector SVG icons**: `Services/Icons.cs`
-
 ## Project Structure
 
 ```text
 Pebble/
 ├── .github/workflows/release.yml  # Automated Windows standalone .exe release workflow
 ├── Assets/                        # Custom Pebble logo PNG & multi-resolution ICO
-├── Models/                        # RadialAction & customizable WidgetSettings models
-├── Services/                      # Win32 SendInput, global hotkey, launchers, settings, icons
-├── Views/                         # MainWindow radial orb, ColorPicker, QuickNote, Ask bar
+├── Models/                        # RadialAction, WheelSlotConfig & WidgetSettings
+├── Services/                      # Win32 SendInput, MiddleMouseHoldWatcher, launchers, settings, icons
+├── Views/                         # MainWindow radial orb, SettingsWindow, ColorPicker, QuickNote, Ask bar
 ├── App.xaml / App.xaml.cs         # Single-instance guard & System Tray integration
 ├── Pebble.csproj                  # .NET 8 Windows WPF project file
 └── Launch-Pebble.cmd              # Quick local Release launcher

@@ -10,8 +10,9 @@ using System.Windows.Threading;
 using Pebble.Models;
 using Pebble.Services;
 using Forms = System.Windows.Forms;
-using MediaColor = System.Windows.Media.Color;
+using MediaBrush = System.Windows.Media.Brush;
 using MediaBrushes = System.Windows.Media.Brushes;
+using MediaColor = System.Windows.Media.Color;
 using MediaPoint = System.Windows.Point;
 using WpfPath = System.Windows.Shapes.Path;
 
@@ -24,22 +25,44 @@ public partial class MainWindow : Window
     private const double RadialCenter = 160; // Half of 320x320 WheelContainer
     private const double RadialOrbitRadius = 102;
     private const double ButtonSize = 54;
+    private const double CenterDeadZoneRadius = 46;
+
+    private sealed class RenderedSlotVisual
+    {
+        public required RadialAction Action { get; init; }
+        public required Grid Container { get; init; }
+        public required ScaleTransform Scale { get; init; }
+        public required Ellipse Glow { get; init; }
+        public required Ellipse Rim { get; init; }
+        public required MediaBrush DefaultRim { get; init; }
+        public required MediaBrush HoverRim { get; init; }
+        public required double AngleDeg { get; init; }
+        public bool IsHighlighted { get; set; }
+    }
 
     private WidgetSettings _settings;
+    private readonly Action _openSettingsCallback;
     private readonly DispatcherTimer _idleTimer;
     private readonly DispatcherTimer _toastTimer;
     private OutsideClickWatcher? _outsideClickWatcher;
+    private MiddleMouseHoldWatcher? _middleMouseWatcher;
     private HwndSource? _hwndSource;
 
     private bool _isExpanded;
+    private bool _isPaused;
+    private bool _isGestureSession;
+    private bool _spawnedAtCursor;
+    private int _gestureHighlightedIndex = -1;
     private WheelMode _currentMode = WheelMode.Main;
+    private readonly List<RenderedSlotVisual> _renderedSlots = new();
+
     private bool _isDragging;
     private bool _dragMoved;
     private NativeInput.POINT _dragStartCursor;
     private double _dragStartLeft;
     private double _dragStartTop;
 
-    // Saved orb position before edge-nudge during expansion
+    // Saved resting orb position before edge-nudge or cursor-spawn
     private double _restLeft;
     private double _restTop;
     private bool _isNudged;
@@ -47,9 +70,13 @@ public partial class MainWindow : Window
     private QuickNoteWindow? _quickNoteWindow;
     private GeminiAskWindow? _geminiAskWindow;
 
-    public MainWindow(WidgetSettings settings)
+    public bool IsPaused => _isPaused;
+    public WidgetSettings CurrentSettings => _settings;
+
+    public MainWindow(WidgetSettings settings, Action openSettingsCallback)
     {
         _settings = settings;
+        _openSettingsCallback = openSettingsCallback;
         InitializeComponent();
 
         _idleTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.4) };
@@ -88,9 +115,20 @@ public partial class MainWindow : Window
         {
             Dispatcher.BeginInvoke(() =>
             {
-                if (_isExpanded) CollapseWheel();
+                if (_isExpanded && !_isGestureSession) CollapseWheel();
             });
         });
+
+        _middleMouseWatcher = new MiddleMouseHoldWatcher(Dispatcher)
+        {
+            IsEnabled = _settings.MiddleMouseHoldEnabled,
+            HoldDelayMs = _settings.MiddleMouseHoldDelayMs,
+            IsPaused = _isPaused
+        };
+        _middleMouseWatcher.HoldTriggered += MiddleMouse_HoldTriggered;
+        _middleMouseWatcher.GestureMoved += MiddleMouse_GestureMoved;
+        _middleMouseWatcher.GestureReleased += MiddleMouse_GestureReleased;
+        _middleMouseWatcher.Start();
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -104,7 +142,7 @@ public partial class MainWindow : Window
         if (msg == NativeInput.WM_HOTKEY && wParam.ToInt32() == HotkeyId)
         {
             handled = true;
-            ToggleWheelFromExternal();
+            if (!_isPaused) ToggleWheelFromExternal();
         }
 
         return IntPtr.Zero;
@@ -162,20 +200,195 @@ public partial class MainWindow : Window
         return NativeInput.VK_SPACE;
     }
 
-    public void ReloadSettings(WidgetSettings updated)
+    // -------------------------------------------------------------------------
+    // Hold Middle Mouse ("Hold · Aim · Release") Handlers
+    // -------------------------------------------------------------------------
+
+    private void MiddleMouse_HoldTriggered(int screenX, int screenY)
+    {
+        if (_isPaused) return;
+
+        // Spawn Pebble's radial wheel centered right at the cursor!
+        ExpandWheelAtScreenPoint(screenX, screenY, WheelMode.Main, isGesture: true);
+    }
+
+    private void MiddleMouse_GestureMoved(int screenX, int screenY)
+    {
+        if (!_isExpanded || !_isGestureSession) return;
+        UpdateGestureAim(screenX, screenY);
+    }
+
+    private void MiddleMouse_GestureReleased(int screenX, int screenY)
+    {
+        if (!_isExpanded || !_isGestureSession) return;
+
+        UpdateGestureAim(screenX, screenY);
+        int selectedIdx = _gestureHighlightedIndex;
+        _isGestureSession = false;
+
+        if (!_settings.MiddleMouseReleaseToRun)
+        {
+            // "Hold to open, click to run" mode -> keep wheel open for clicking!
+            _outsideClickWatcher?.Start();
+            if (selectedIdx < 0) UpdateCenterHubIdle();
+            return;
+        }
+
+        if (selectedIdx >= 0 && selectedIdx < _renderedSlots.Count)
+        {
+            var action = _renderedSlots[selectedIdx].Action;
+            if (action.KeepOpenAfterClick)
+            {
+                // Sub-wheel (Snip / More Tools): switch into it & stay open for clicking
+                action.OnPrimaryClick();
+                _outsideClickWatcher?.Start();
+            }
+            else
+            {
+                action.OnPrimaryClick();
+            }
+        }
+        else
+        {
+            // Released inside center dead-zone -> clean cancel
+            CollapseWheel();
+        }
+    }
+
+    private void UpdateGestureAim(int screenX, int screenY)
+    {
+        if (_renderedSlots.Count == 0) return;
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        double dipX = screenX / dpi.DpiScaleX;
+        double dipY = screenY / dpi.DpiScaleY;
+
+        double centerX = Left + WindowSize / 2.0;
+        double centerY = Top + WindowSize / 2.0;
+        double dx = dipX - centerX;
+        double dy = dipY - centerY;
+        double distance = Math.Sqrt(dx * dx + dy * dy);
+
+        int newIndex = -1;
+        if (distance >= CenterDeadZoneRadius)
+        {
+            double pointerDeg = Math.Atan2(dy, dx) * 180.0 / Math.PI;
+            double bestDiff = double.MaxValue;
+            for (int i = 0; i < _renderedSlots.Count; i++)
+            {
+                double diff = Math.Abs(NormalizeAngleDelta(pointerDeg - _renderedSlots[i].AngleDeg));
+                if (diff < bestDiff)
+                {
+                    bestDiff = diff;
+                    newIndex = i;
+                }
+            }
+        }
+
+        if (newIndex == _gestureHighlightedIndex) return;
+
+        if (_gestureHighlightedIndex >= 0 && _gestureHighlightedIndex < _renderedSlots.Count)
+        {
+            SetSlotHighlight(_renderedSlots[_gestureHighlightedIndex], highlighted: false);
+        }
+
+        _gestureHighlightedIndex = newIndex;
+
+        if (_gestureHighlightedIndex >= 0 && _gestureHighlightedIndex < _renderedSlots.Count)
+        {
+            var slot = _renderedSlots[_gestureHighlightedIndex];
+            SetSlotHighlight(slot, highlighted: true);
+            string releaseHint = slot.Action.KeepOpenAfterClick
+                ? "Release to open"
+                : (_settings.MiddleMouseReleaseToRun ? "Release to run" : slot.Action.Subtitle);
+            ShowHubHover(slot.Action.Title, releaseHint, slot.Action.AccentColor);
+        }
+        else
+        {
+            UpdateCenterHubIdle(isGestureDeadZone: true);
+        }
+    }
+
+    private static double NormalizeAngleDelta(double deg)
+    {
+        while (deg > 180) deg -= 360;
+        while (deg < -180) deg += 360;
+        return deg;
+    }
+
+    private static void SetSlotHighlight(RenderedSlotVisual slot, bool highlighted)
+    {
+        if (slot.IsHighlighted == highlighted) return;
+        slot.IsHighlighted = highlighted;
+
+        if (highlighted)
+        {
+            AnimateScale(slot.Scale, 1.18, 160, bounce: true);
+            AnimateOpacity(slot.Glow, 1.0, 140);
+            slot.Rim.Stroke = slot.HoverRim;
+            slot.Rim.StrokeThickness = 1.85;
+        }
+        else
+        {
+            AnimateScale(slot.Scale, 1.0, 150, bounce: false);
+            AnimateOpacity(slot.Glow, 0.0, 150);
+            slot.Rim.Stroke = slot.DefaultRim;
+            slot.Rim.StrokeThickness = 1.25;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Settings / Lifecycle / Pause
+    // -------------------------------------------------------------------------
+
+    public void SetPaused(bool paused, bool showToast = true)
+    {
+        _isPaused = paused;
+        if (_middleMouseWatcher is not null)
+        {
+            _middleMouseWatcher.IsPaused = paused;
+            if (paused) _middleMouseWatcher.CancelActiveGesture();
+        }
+        if (paused && _isExpanded)
+        {
+            CollapseWheel();
+        }
+        ApplyFloatingPebbleAppearance();
+        if (showToast && Visibility == Visibility.Visible)
+        {
+            ShowToast(paused ? "Pebble paused" : "Pebble resumed",
+                ColorFromHex(paused ? "#94A3B8" : "#34D399"));
+        }
+    }
+
+    public void ReloadSettings(WidgetSettings updated, bool showToast = true)
     {
         _settings = updated;
+        _settings.EnsureDefaultSlots();
+
         ApplyTheme();
+        ApplyFloatingPebbleAppearance();
+
         if (_hwndSource is not null)
         {
             RegisterConfiguredHotkey(_hwndSource.Handle);
         }
+
+        if (_middleMouseWatcher is not null)
+        {
+            _middleMouseWatcher.IsEnabled = _settings.MiddleMouseHoldEnabled;
+            _middleMouseWatcher.HoldDelayMs = _settings.MiddleMouseHoldDelayMs;
+            _middleMouseWatcher.IsPaused = _isPaused;
+        }
+
         if (_isExpanded)
         {
             BuildRadialButtons(_currentMode, animateEntrance: false);
         }
+
         _quickNoteWindow?.ApplyTheme(_settings.IsDarkTheme);
         _geminiAskWindow?.ApplySettings(_settings);
+
         if (!_settings.IdleFadeEnabled)
         {
             _idleTimer.Stop();
@@ -185,14 +398,46 @@ public partial class MainWindow : Window
         {
             ResetIdleFadeTimer();
         }
-        ShowToast("Settings reloaded");
+
+        if (showToast && Visibility == Visibility.Visible)
+        {
+            ShowToast("Settings saved");
+        }
+    }
+
+    private void ApplyFloatingPebbleAppearance()
+    {
+        double size = Math.Clamp(_settings.FloatingPebbleSize, 44, 92);
+        OrbLogoImage.Width = size;
+        OrbLogoImage.Height = size;
+        OrbHoverGlow.Width = size + 18;
+        OrbHoverGlow.Height = size + 18;
+        FloatingOrb.Width = size + 20;
+        FloatingOrb.Height = size + 20;
+
+        if (!_isExpanded)
+        {
+            if (_settings.ShowFloatingPebble)
+            {
+                Visibility = Visibility.Visible;
+                FloatingOrb.Visibility = Visibility.Visible;
+                FloatingOrb.Opacity = _isPaused ? 0.38 : 1.0;
+                ResetIdleFadeTimer();
+            }
+            else
+            {
+                FloatingOrb.Visibility = Visibility.Collapsed;
+                Visibility = Visibility.Hidden;
+            }
+        }
     }
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
+        _settings.EnsureDefaultSlots();
         ApplyTheme();
         RestoreOrDefaultPosition();
-        ResetIdleFadeTimer();
+        ApplyFloatingPebbleAppearance();
     }
 
     private void RestoreOrDefaultPosition()
@@ -226,6 +471,13 @@ public partial class MainWindow : Window
         _restTop = Top;
         SaveCurrentOrbCenter();
 
+        if (!_settings.ShowFloatingPebble)
+        {
+            _settings.ShowFloatingPebble = true;
+            SettingsService.Save(_settings);
+            ApplyFloatingPebbleAppearance();
+        }
+
         if (showToast) ShowToast("Pebble position reset");
     }
 
@@ -257,8 +509,7 @@ public partial class MainWindow : Window
         double centerY = Top + WindowSize / 2.0;
         double dx = dipX - centerX;
         double dy = dipY - centerY;
-        double distance = Math.Sqrt(dx * dx + dy * dy);
-        return distance <= 162; // Slightly generous radius around the 292px wheel
+        return Math.Sqrt(dx * dx + dy * dy) <= 162;
     }
 
     // -------------------------------------------------------------------------
@@ -273,7 +524,10 @@ public partial class MainWindow : Window
         if (_isExpanded) BuildRadialButtons(_currentMode, animateEntrance: false);
         _quickNoteWindow?.ApplyTheme(isDark);
         _geminiAskWindow?.ApplyTheme(isDark);
-        ShowToast(isDark ? "Dark Glass theme" : "Light Frost theme");
+        if (Visibility == Visibility.Visible)
+        {
+            ShowToast(isDark ? "Dark Glass theme" : "Light Frost theme");
+        }
     }
 
     public void SetIdleFade(bool enabled)
@@ -289,14 +543,16 @@ public partial class MainWindow : Window
         {
             ResetIdleFadeTimer();
         }
-        ShowToast(enabled ? "Idle fade on" : "Idle fade off");
+        if (Visibility == Visibility.Visible)
+        {
+            ShowToast(enabled ? "Idle fade on" : "Idle fade off");
+        }
     }
 
     private void ApplyTheme()
     {
         bool dark = _settings.IsDarkTheme;
 
-        // Expanded Wheel Backdrop
         WheelBackdrop.Fill = new RadialGradientBrush
         {
             GradientOrigin = new MediaPoint(0.32, 0.22),
@@ -318,7 +574,6 @@ public partial class MainWindow : Window
 
         WheelOrbitGuide.Stroke = new SolidColorBrush(dark ? ColorFromHex("#1FFFFFFF") : ColorFromHex("#241E293B"));
 
-        // Center Hub
         HubBody.Fill = new LinearGradientBrush(
             dark ? ColorFromHex("#F21C1F2A") : ColorFromHex("#F6FFFFFF"),
             dark ? ColorFromHex("#F511131B") : ColorFromHex("#EEDEE4EF"),
@@ -334,7 +589,6 @@ public partial class MainWindow : Window
         HubTitleText.Foreground = new SolidColorBrush(dark ? ColorFromHex("#F8FAFC") : ColorFromHex("#0F172A"));
         HubSubtitleText.Foreground = new SolidColorBrush(dark ? ColorFromHex("#CBD5E1") : ColorFromHex("#475569"));
 
-        // Toast Pill
         ToastPill.Background = new SolidColorBrush(dark ? ColorFromHex("#EC181B24") : ColorFromHex("#F2FFFFFF"));
         ToastPill.BorderBrush = new SolidColorBrush(dark ? ColorFromHex("#44FFFFFF") : ColorFromHex("#4494A3B8"));
         ToastPill.BorderThickness = new Thickness(1);
@@ -342,7 +596,7 @@ public partial class MainWindow : Window
     }
 
     // -------------------------------------------------------------------------
-    // Radial Actions Definition (Main, Snip, Tools)
+    // Radial Actions Definition (Customizable Main + Snip + Tools)
     // -------------------------------------------------------------------------
 
     private List<RadialAction> GetActionsForMode(WheelMode mode)
@@ -395,6 +649,19 @@ public partial class MainWindow : Window
 
             WheelMode.Tools => new List<RadialAction>
             {
+                new()
+                {
+                    Id = "tool-settings",
+                    Title = "Customize",
+                    Subtitle = "Pebble Settings",
+                    IconData = Icons.SettingsGear,
+                    AccentColor = ColorFromHex("#38BDF8"),
+                    OnPrimaryClick = () =>
+                    {
+                        CollapseWheel();
+                        _openSettingsCallback();
+                    }
+                },
                 new()
                 {
                     Id = "tool-gemini-ask",
@@ -476,19 +743,6 @@ public partial class MainWindow : Window
                 },
                 new()
                 {
-                    Id = "tool-lock",
-                    Title = "Lock PC",
-                    Subtitle = "Secure screen",
-                    IconData = Icons.Lock,
-                    AccentColor = ColorFromHex("#F87171"),
-                    OnPrimaryClick = () =>
-                    {
-                        CollapseWheel();
-                        ToolLauncher.LockScreen();
-                    }
-                },
-                new()
-                {
                     Id = "tool-theme",
                     Title = _settings.IsDarkTheme ? "Light Frost" : "Dark Glass",
                     Subtitle = "Switch theme",
@@ -499,118 +753,302 @@ public partial class MainWindow : Window
                 }
             },
 
-            _ => new List<RadialAction>
+            _ => BuildMainActionsFromSettings()
+        };
+    }
+
+    private List<RadialAction> BuildMainActionsFromSettings()
+    {
+        _settings.EnsureDefaultSlots();
+        var result = new List<RadialAction>(_settings.MainWheelSlots.Count);
+        for (int i = 0; i < _settings.MainWheelSlots.Count; i++)
+        {
+            result.Add(CreateActionFromSlotConfig(_settings.MainWheelSlots[i], $"slot-{i}"));
+        }
+        return result;
+    }
+
+    private RadialAction CreateActionFromSlotConfig(WheelSlotConfig slot, string fallbackId)
+    {
+        MediaColor primaryColor = SafeParseColor(slot.AccentHex, "#38BDF8");
+        MediaColor? secondaryColor = string.IsNullOrWhiteSpace(slot.AccentSecondaryHex)
+            ? null
+            : SafeParseColor(slot.AccentSecondaryHex, "#38BDF8");
+
+        string iconData = Icons.Resolve(slot.IconKey);
+        string title = string.IsNullOrWhiteSpace(slot.Title) ? "Action" : slot.Title.Trim();
+        string subtitle = slot.Subtitle?.Trim() ?? string.Empty;
+        string actionType = (slot.ActionType ?? "builtin").Trim().ToLowerInvariant();
+        string target = slot.Target?.Trim() ?? string.Empty;
+        string? args = slot.Arguments;
+
+        if (actionType == "builtin")
+        {
+            return BuildBuiltinAction(target, fallbackId, title, subtitle, iconData, primaryColor, secondaryColor);
+        }
+
+        if (actionType == "shortcut")
+        {
+            return new RadialAction
             {
-                new()
+                Id = fallbackId,
+                Title = title,
+                Subtitle = string.IsNullOrWhiteSpace(subtitle) ? target : subtitle,
+                IconData = iconData,
+                AccentColor = primaryColor,
+                AccentColorSecondary = secondaryColor,
+                OnPrimaryClick = () =>
                 {
-                    Id = "main-snip",
-                    Title = "Snipping Tool",
-                    Subtitle = "L: Modes • R: Snip",
-                    IconData = Icons.Scissors,
-                    AccentColor = ColorFromHex("#38BDF8"),
-                    OnPrimaryClick = () => SwitchWheelMode(WheelMode.Snip),
-                    OnSecondaryClick = () => _ = RunSnipWithAutoHideAsync(ToolLauncher.LaunchSnipRegion),
-                    KeepOpenAfterClick = true
-                },
-                new()
-                {
-                    Id = "main-gemini",
-                    Title = GetAiAppName(),
-                    Subtitle = "L: App • R: Ask",
-                    IconData = Icons.GeminiSpark,
-                    AccentColor = ColorFromHex("#6366F1"),
-                    AccentColorSecondary = ColorFromHex("#38BDF8"),
-                    OnPrimaryClick = () =>
-                    {
-                        CollapseWheel();
-                        ToolLauncher.LaunchAiDesktop(_settings);
-                    },
-                    OnSecondaryClick = () =>
-                    {
-                        CollapseWheel();
-                        OpenGeminiAskBar();
-                    }
-                },
-                new()
-                {
-                    Id = "main-clipboard",
-                    Title = "Clipboard",
-                    Subtitle = "Win+V • R: Plain",
-                    IconData = Icons.Clipboard,
-                    AccentColor = ColorFromHex("#34D399"),
-                    OnPrimaryClick = () =>
-                    {
-                        CollapseWheel();
-                        _ = ToolLauncher.OpenClipboardHistoryAsync();
-                    },
-                    OnSecondaryClick = () =>
-                    {
-                        CollapseWheel();
-                        StripClipboardFormatting();
-                    }
-                },
-                new()
-                {
-                    Id = "main-color",
-                    Title = "Color Picker",
-                    Subtitle = "Sample #HEX",
-                    IconData = Icons.Eyedropper,
-                    AccentColor = ColorFromHex("#F472B6"),
-                    OnPrimaryClick = () =>
-                    {
-                        CollapseWheel();
-                        OpenColorPicker();
-                    }
-                },
-                new()
-                {
-                    Id = "main-emoji",
-                    Title = "Emoji & GIF",
-                    Subtitle = "Picker (Win + .)",
-                    IconData = Icons.Emoji,
-                    AccentColor = ColorFromHex("#FBBF24"),
-                    OnPrimaryClick = () =>
-                    {
-                        CollapseWheel();
-                        _ = ToolLauncher.OpenEmojiPickerAsync();
-                    }
-                },
-                new()
-                {
-                    Id = "main-quicksettings",
-                    Title = "Control Center",
-                    Subtitle = "Quick Settings",
-                    IconData = Icons.Sliders,
-                    AccentColor = ColorFromHex("#818CF8"),
-                    OnPrimaryClick = () =>
-                    {
-                        CollapseWheel();
-                        _ = ToolLauncher.OpenQuickSettingsAsync();
-                    }
-                },
-                new()
-                {
-                    Id = "main-note",
-                    Title = "Quick Note",
-                    Subtitle = "Scratchpad",
-                    IconData = Icons.Note,
-                    AccentColor = ColorFromHex("#FACC15"),
-                    OnPrimaryClick = () =>
-                    {
-                        CollapseWheel();
-                        ToggleQuickNote();
-                    }
-                },
-                new()
-                {
-                    Id = "main-tools",
-                    Title = "More Tools",
-                    Subtitle = "System & Ask",
-                    IconData = Icons.GridApps,
-                    AccentColor = ColorFromHex("#2DD4BF"),
-                    OnPrimaryClick = () => SwitchWheelMode(WheelMode.Tools),
-                    KeepOpenAfterClick = true
+                    CollapseWheel();
+                    _ = ToolLauncher.SendCustomShortcutAsync(target);
                 }
+            };
+        }
+
+        // "app", "url", or "folder"
+        return new RadialAction
+        {
+            Id = fallbackId,
+            Title = title,
+            Subtitle = string.IsNullOrWhiteSpace(subtitle) ? actionType : subtitle,
+            IconData = iconData,
+            AccentColor = primaryColor,
+            AccentColorSecondary = secondaryColor,
+            OnPrimaryClick = () =>
+            {
+                CollapseWheel();
+                ToolLauncher.LaunchCustomCommand(target, args);
+            }
+        };
+    }
+
+    private RadialAction BuildBuiltinAction(
+        string builtinId,
+        string fallbackId,
+        string title,
+        string subtitle,
+        string iconData,
+        MediaColor primary,
+        MediaColor? secondary)
+    {
+        string id = builtinId.ToLowerInvariant();
+        return id switch
+        {
+            "snip-menu" => new RadialAction
+            {
+                Id = "main-snip",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                AccentColorSecondary = secondary,
+                OnPrimaryClick = () => SwitchWheelMode(WheelMode.Snip),
+                OnSecondaryClick = () => _ = RunSnipWithAutoHideAsync(ToolLauncher.LaunchSnipRegion),
+                KeepOpenAfterClick = true
+            },
+            "snip-region" => new RadialAction
+            {
+                Id = "snip-region",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => _ = RunSnipWithAutoHideAsync(ToolLauncher.LaunchSnipRegion)
+            },
+            "snip-record" => new RadialAction
+            {
+                Id = "snip-record",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => _ = RunSnipWithAutoHideAsync(ToolLauncher.LaunchSnipRecord)
+            },
+            "snip-delay" => new RadialAction
+            {
+                Id = "snip-delay",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => _ = RunDelayedSnipAsync(3)
+            },
+            "snip-app" => new RadialAction
+            {
+                Id = "snip-app",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => { CollapseWheel(); ToolLauncher.LaunchSnippingToolApp(); }
+            },
+            "ai-app" => new RadialAction
+            {
+                Id = "main-gemini",
+                Title = string.Equals(title, "Gemini", StringComparison.OrdinalIgnoreCase) ? GetAiAppName() : title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                AccentColorSecondary = secondary,
+                OnPrimaryClick = () => { CollapseWheel(); ToolLauncher.LaunchAiDesktop(_settings); },
+                OnSecondaryClick = () => { CollapseWheel(); OpenGeminiAskBar(); }
+            },
+            "ai-ask" => new RadialAction
+            {
+                Id = "ai-ask",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => { CollapseWheel(); OpenGeminiAskBar(); }
+            },
+            "clipboard" => new RadialAction
+            {
+                Id = "main-clipboard",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => { CollapseWheel(); _ = ToolLauncher.OpenClipboardHistoryAsync(); },
+                OnSecondaryClick = () => { CollapseWheel(); StripClipboardFormatting(); }
+            },
+            "clipboard-plain" => new RadialAction
+            {
+                Id = "clipboard-plain",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => { CollapseWheel(); StripClipboardFormatting(); }
+            },
+            "color-picker" => new RadialAction
+            {
+                Id = "main-color",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => { CollapseWheel(); OpenColorPicker(); }
+            },
+            "emoji" => new RadialAction
+            {
+                Id = "main-emoji",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => { CollapseWheel(); _ = ToolLauncher.OpenEmojiPickerAsync(); }
+            },
+            "quick-settings" => new RadialAction
+            {
+                Id = "main-quicksettings",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => { CollapseWheel(); _ = ToolLauncher.OpenQuickSettingsAsync(); }
+            },
+            "quick-note" => new RadialAction
+            {
+                Id = "main-note",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => { CollapseWheel(); ToggleQuickNote(); }
+            },
+            "tools-menu" => new RadialAction
+            {
+                Id = "main-tools",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => SwitchWheelMode(WheelMode.Tools),
+                KeepOpenAfterClick = true
+            },
+            "voice-typing" => new RadialAction
+            {
+                Id = "tool-voice",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => { CollapseWheel(); _ = ToolLauncher.OpenVoiceTypingAsync(); }
+            },
+            "task-manager" => new RadialAction
+            {
+                Id = "tool-taskmgr",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => { CollapseWheel(); ToolLauncher.OpenTaskManager(); }
+            },
+            "terminal" => new RadialAction
+            {
+                Id = "tool-terminal",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => { CollapseWheel(); ToolLauncher.OpenTerminal(_settings); }
+            },
+            "calculator" => new RadialAction
+            {
+                Id = "tool-calc",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => { CollapseWheel(); ToolLauncher.OpenCalculator(_settings); }
+            },
+            "mute" => new RadialAction
+            {
+                Id = "tool-mute",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => { ToolLauncher.ToggleMute(); ShowToast("Audio mute toggled", primary); },
+                KeepOpenAfterClick = true
+            },
+            "lock" => new RadialAction
+            {
+                Id = "tool-lock",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => { CollapseWheel(); ToolLauncher.LockScreen(); }
+            },
+            "theme-toggle" => new RadialAction
+            {
+                Id = "tool-theme",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => SetDarkTheme(!_settings.IsDarkTheme),
+                KeepOpenAfterClick = true
+            },
+            "open-settings" => new RadialAction
+            {
+                Id = "tool-settings",
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => { CollapseWheel(); _openSettingsCallback(); }
+            },
+            _ => new RadialAction
+            {
+                Id = fallbackId,
+                Title = title,
+                Subtitle = subtitle,
+                IconData = iconData,
+                AccentColor = primary,
+                OnPrimaryClick = () => CollapseWheel()
             }
         };
     }
@@ -618,7 +1056,7 @@ public partial class MainWindow : Window
     private string GetAiAppName() =>
         string.IsNullOrWhiteSpace(_settings.AiAppName) ? "Gemini" : _settings.AiAppName.Trim();
 
-    private RadialAction ApplyCustomOverride(RadialAction action)
+    private RadialAction ApplyLegacyOverride(RadialAction action)
     {
         var custom = _settings.CustomSlots?.FirstOrDefault(
             s => string.Equals(s.SlotId, action.Id, StringComparison.OrdinalIgnoreCase));
@@ -627,12 +1065,7 @@ public partial class MainWindow : Window
             return action;
         }
 
-        MediaColor accent = action.AccentColor;
-        if (!string.IsNullOrWhiteSpace(custom.AccentHex))
-        {
-            try { accent = ColorFromHex(custom.AccentHex); } catch { }
-        }
-
+        MediaColor accent = SafeParseColor(custom.AccentHex, "#38BDF8");
         string cmd = custom.Command;
         string? args = custom.Arguments;
 
@@ -655,9 +1088,14 @@ public partial class MainWindow : Window
     private void BuildRadialButtons(WheelMode mode, bool animateEntrance)
     {
         RadialItemsCanvas.Children.Clear();
-        var actions = GetActionsForMode(mode).Select(ApplyCustomOverride).ToList();
+        _renderedSlots.Clear();
+        _gestureHighlightedIndex = -1;
+
+        var actions = GetActionsForMode(mode).Select(ApplyLegacyOverride).ToList();
         int count = actions.Count;
         bool dark = _settings.IsDarkTheme;
+        string animMode = (_settings.OpeningAnimation ?? "Cascade").Trim();
+        bool doAnimate = animateEntrance && !animMode.Equals("Instant", StringComparison.OrdinalIgnoreCase);
 
         for (int i = 0; i < count; i++)
         {
@@ -668,40 +1106,44 @@ public partial class MainWindow : Window
             double cx = RadialCenter + RadialOrbitRadius * Math.Cos(angleRad);
             double cy = RadialCenter + RadialOrbitRadius * Math.Sin(angleRad);
 
-            var btn = CreateRadialButton(action, dark);
-            Canvas.SetLeft(btn, cx - ButtonSize / 2.0);
-            Canvas.SetTop(btn, cy - ButtonSize / 2.0);
-            RadialItemsCanvas.Children.Add(btn);
+            var slotVisual = CreateRadialButton(action, dark, angleDeg);
+            _renderedSlots.Add(slotVisual);
 
-            if (animateEntrance)
+            Canvas.SetLeft(slotVisual.Container, cx - ButtonSize / 2.0);
+            Canvas.SetTop(slotVisual.Container, cy - ButtonSize / 2.0);
+            RadialItemsCanvas.Children.Add(slotVisual.Container);
+
+            if (doAnimate)
             {
-                btn.Opacity = 0;
-                var scale = (ScaleTransform)btn.RenderTransform;
-                scale.ScaleX = 0.55;
-                scale.ScaleY = 0.55;
+                slotVisual.Container.Opacity = 0;
+                slotVisual.Scale.ScaleX = 0.55;
+                slotVisual.Scale.ScaleY = 0.55;
 
-                var delay = TimeSpan.FromMilliseconds(i * 18);
-                var opAnim = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(210))
+                var delay = animMode.Equals("AllAtOnce", StringComparison.OrdinalIgnoreCase)
+                    ? TimeSpan.Zero
+                    : TimeSpan.FromMilliseconds(i * 18);
+
+                var opAnim = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(190))
                 {
                     BeginTime = delay,
                     EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
                 };
-                var scaleAnim = new DoubleAnimation(0.55, 1.0, TimeSpan.FromMilliseconds(260))
+                var scaleAnim = new DoubleAnimation(0.55, 1.0, TimeSpan.FromMilliseconds(240))
                 {
                     BeginTime = delay,
                     EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.35 }
                 };
 
-                btn.BeginAnimation(OpacityProperty, opAnim);
-                scale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnim);
-                scale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
+                slotVisual.Container.BeginAnimation(OpacityProperty, opAnim);
+                slotVisual.Scale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnim);
+                slotVisual.Scale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
             }
         }
 
-        UpdateCenterHubIdle();
+        UpdateCenterHubIdle(isGestureDeadZone: _isGestureSession);
     }
 
-    private Grid CreateRadialButton(RadialAction action, bool dark)
+    private RenderedSlotVisual CreateRadialButton(RadialAction action, bool dark, double angleDeg)
     {
         var scaleTransform = new ScaleTransform(1, 1);
 
@@ -715,7 +1157,6 @@ public partial class MainWindow : Window
             Background = MediaBrushes.Transparent
         };
 
-        // Soft hover accent halo
         var glow = new Ellipse
         {
             Width = ButtonSize + 10,
@@ -734,7 +1175,6 @@ public partial class MainWindow : Window
         };
         container.Children.Add(glow);
 
-        // Glass circle disc
         var baseBg = dark
             ? new LinearGradientBrush(
                 MediaColor.FromArgb(228, 42, 46, 60),
@@ -762,7 +1202,6 @@ public partial class MainWindow : Window
         };
         container.Children.Add(disc);
 
-        // Subtle tinted inner sheen matching accent
         var tint = new Ellipse
         {
             Width = ButtonSize - 2,
@@ -780,14 +1219,13 @@ public partial class MainWindow : Window
         };
         container.Children.Add(tint);
 
-        // Specular rim
-        var defaultRimBrush = new LinearGradientBrush(
+        MediaBrush defaultRimBrush = new LinearGradientBrush(
             dark ? ColorFromHex("#4DFFFFFF") : ColorFromHex("#FFFFFFFF"),
             dark ? ColorFromHex("#14FFFFFF") : ColorFromHex("#4494A3B8"),
             new MediaPoint(0.15, 0.1),
             new MediaPoint(0.85, 0.9));
 
-        var hoverRimBrush = new SolidColorBrush(action.AccentColor);
+        MediaBrush hoverRimBrush = new SolidColorBrush(action.AccentColor);
 
         var rim = new Ellipse
         {
@@ -799,8 +1237,7 @@ public partial class MainWindow : Window
         };
         container.Children.Add(rim);
 
-        // Vector Icon
-        System.Windows.Media.Brush iconBrush = action.AccentColorSecondary is MediaColor secondary
+        MediaBrush iconBrush = action.AccentColorSecondary is MediaColor secondary
             ? new LinearGradientBrush(action.AccentColor, secondary, new MediaPoint(0, 0), new MediaPoint(1, 1))
             : new SolidColorBrush(action.AccentColor);
 
@@ -817,22 +1254,29 @@ public partial class MainWindow : Window
         };
         container.Children.Add(iconPath);
 
-        // Hover Interactions
+        var visual = new RenderedSlotVisual
+        {
+            Action = action,
+            Container = container,
+            Scale = scaleTransform,
+            Glow = glow,
+            Rim = rim,
+            DefaultRim = defaultRimBrush,
+            HoverRim = hoverRimBrush,
+            AngleDeg = angleDeg
+        };
+
         container.MouseEnter += (_, _) =>
         {
-            AnimateScale(scaleTransform, 1.18, 175, bounce: true);
-            AnimateOpacity(glow, 1.0, 160);
-            rim.Stroke = hoverRimBrush;
-            rim.StrokeThickness = 1.75;
+            if (_isGestureSession) return; // Gesture aiming controls highlight while middle mouse is held
+            SetSlotHighlight(visual, highlighted: true);
             ShowHubHover(action.Title, action.Subtitle, action.AccentColor);
         };
 
         container.MouseLeave += (_, _) =>
         {
-            AnimateScale(scaleTransform, 1.0, 160, bounce: false);
-            AnimateOpacity(glow, 0.0, 160);
-            rim.Stroke = defaultRimBrush;
-            rim.StrokeThickness = 1.25;
+            if (_isGestureSession) return;
+            SetSlotHighlight(visual, highlighted: false);
             UpdateCenterHubIdle();
         };
 
@@ -861,10 +1305,10 @@ public partial class MainWindow : Window
             }
         };
 
-        return container;
+        return visual;
     }
 
-    private void UpdateCenterHubIdle()
+    private void UpdateCenterHubIdle(bool isGestureDeadZone = false)
     {
         HubAccentRing.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(160)));
 
@@ -873,7 +1317,7 @@ public partial class MainWindow : Window
             HubPebbleLogo.Visibility = Visibility.Visible;
             HubAccentDot.Visibility = Visibility.Collapsed;
             HubTitleText.Text = "Pebble";
-            HubSubtitleText.Text = "Pick a tool";
+            HubSubtitleText.Text = isGestureDeadZone ? "Aim • Release" : "Pick a tool";
         }
         else if (_currentMode == WheelMode.Snip)
         {
@@ -905,37 +1349,87 @@ public partial class MainWindow : Window
     }
 
     // -------------------------------------------------------------------------
-    // Expand / Collapse / Mode Switch
+    // Expand / Collapse / Cursor-Spawn / Mode Switch
     // -------------------------------------------------------------------------
 
     public void ToggleWheelFromExternal()
     {
-        if (Visibility != Visibility.Visible)
-        {
-            Visibility = Visibility.Visible;
-        }
-
         if (_isExpanded)
         {
             CollapseWheel();
+            return;
+        }
+
+        // If floating Pebble is hidden, spawn the wheel right at the cursor!
+        if (!_settings.ShowFloatingPebble)
+        {
+            NativeInput.GetCursorPos(out var pt);
+            ExpandWheelAtScreenPoint(pt.X, pt.Y, WheelMode.Main, isGesture: false);
         }
         else
         {
+            Visibility = Visibility.Visible;
             ExpandWheel(WheelMode.Main);
         }
     }
 
     public void ToggleOrbVisibility()
     {
-        if (Visibility == Visibility.Visible)
+        _settings.ShowFloatingPebble = !_settings.ShowFloatingPebble;
+        SettingsService.Save(_settings);
+        if (!_settings.ShowFloatingPebble && _isExpanded)
         {
-            if (_isExpanded) CollapseWheel();
-            Visibility = Visibility.Hidden;
+            CollapseWheel();
+        }
+        ApplyFloatingPebbleAppearance();
+    }
+
+    private void ExpandWheelAtScreenPoint(int screenX, int screenY, WheelMode mode, bool isGesture)
+    {
+        _idleTimer.Stop();
+
+        if (!_isExpanded)
+        {
+            _restLeft = Left;
+            _restTop = Top;
+        }
+
+        _isExpanded = true;
+        _isGestureSession = isGesture;
+        _spawnedAtCursor = true;
+        _currentMode = mode;
+
+        if (Visibility != Visibility.Visible)
+        {
+            Visibility = Visibility.Visible;
+        }
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        double dipX = screenX / dpi.DpiScaleX;
+        double dipY = screenY / dpi.DpiScaleY;
+
+        Left = dipX - WindowSize / 2.0;
+        Top = dipY - WindowSize / 2.0;
+        NudgeInsideScreenForWheel();
+
+        if (_hwndSource is not null)
+        {
+            NativeInput.EnsureTopmostNoActivate(_hwndSource.Handle);
+        }
+
+        FloatingOrb.Visibility = Visibility.Collapsed;
+        WheelContainer.Visibility = Visibility.Visible;
+
+        BuildRadialButtons(mode, animateEntrance: true);
+        AnimateWheelOpen();
+
+        if (!isGesture)
+        {
+            _outsideClickWatcher?.Start();
         }
         else
         {
-            Visibility = Visibility.Visible;
-            ResetIdleFadeTimer();
+            _outsideClickWatcher?.Stop();
         }
     }
 
@@ -943,14 +1437,20 @@ public partial class MainWindow : Window
     {
         _idleTimer.Stop();
         _isExpanded = true;
+        _isGestureSession = false;
+        _spawnedAtCursor = false;
         _currentMode = mode;
+
+        if (Visibility != Visibility.Visible)
+        {
+            Visibility = Visibility.Visible;
+        }
 
         if (_hwndSource is not null)
         {
             NativeInput.EnsureTopmostNoActivate(_hwndSource.Handle);
         }
 
-        // Smart edge nudge so the 292px wheel never clips off screen
         _restLeft = Left;
         _restTop = Top;
         NudgeInsideScreenForWheel();
@@ -959,20 +1459,36 @@ public partial class MainWindow : Window
         WheelContainer.Visibility = Visibility.Visible;
 
         BuildRadialButtons(mode, animateEntrance: true);
+        AnimateWheelOpen();
 
-        WheelContainer.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(190))
+        _outsideClickWatcher?.Start();
+    }
+
+    private void AnimateWheelOpen()
+    {
+        string animMode = (_settings.OpeningAnimation ?? "Cascade").Trim();
+        if (animMode.Equals("Instant", StringComparison.OrdinalIgnoreCase))
+        {
+            WheelContainer.BeginAnimation(OpacityProperty, null);
+            WheelScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            WheelScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            WheelContainer.Opacity = 1.0;
+            WheelScale.ScaleX = 1.0;
+            WheelScale.ScaleY = 1.0;
+            return;
+        }
+
+        WheelContainer.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(175))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         });
 
-        var scaleAnim = new DoubleAnimation(0.45, 1.0, TimeSpan.FromMilliseconds(240))
+        var scaleAnim = new DoubleAnimation(0.48, 1.0, TimeSpan.FromMilliseconds(220))
         {
-            EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.25 }
+            EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.24 }
         };
         WheelScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnim);
         WheelScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
-
-        _outsideClickWatcher?.Start();
     }
 
     private void SwitchWheelMode(WheelMode mode)
@@ -985,31 +1501,53 @@ public partial class MainWindow : Window
     {
         if (!_isExpanded) return;
         _isExpanded = false;
+        _isGestureSession = false;
+        _gestureHighlightedIndex = -1;
         _outsideClickWatcher?.Stop();
 
-        var fadeOut = new DoubleAnimation(0, TimeSpan.FromMilliseconds(140))
+        string animMode = (_settings.OpeningAnimation ?? "Cascade").Trim();
+        if (animMode.Equals("Instant", StringComparison.OrdinalIgnoreCase))
+        {
+            FinishCollapse();
+            return;
+        }
+
+        var fadeOut = new DoubleAnimation(0, TimeSpan.FromMilliseconds(130))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
         };
-        var scaleOut = new DoubleAnimation(0.55, TimeSpan.FromMilliseconds(140))
+        var scaleOut = new DoubleAnimation(0.55, TimeSpan.FromMilliseconds(130))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
         };
 
         fadeOut.Completed += (_, _) =>
         {
-            if (_isExpanded) return;
-            WheelContainer.Visibility = Visibility.Collapsed;
-            RestoreFromNudge();
-            FloatingOrb.Opacity = 1.0;
-            FloatingOrb.Visibility = Visibility.Visible;
-            AnimateScale(OrbScale, 1.0, 180, bounce: true);
-            ResetIdleFadeTimer();
+            if (!_isExpanded) FinishCollapse();
         };
 
         WheelContainer.BeginAnimation(OpacityProperty, fadeOut);
         WheelScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleOut);
         WheelScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleOut);
+    }
+
+    private void FinishCollapse()
+    {
+        WheelContainer.Visibility = Visibility.Collapsed;
+        RestoreFromNudgeOrCursorSpawn();
+
+        if (_settings.ShowFloatingPebble)
+        {
+            FloatingOrb.Opacity = _isPaused ? 0.38 : 1.0;
+            FloatingOrb.Visibility = Visibility.Visible;
+            AnimateScale(OrbScale, 1.0, 180, bounce: true);
+            ResetIdleFadeTimer();
+        }
+        else
+        {
+            FloatingOrb.Visibility = Visibility.Collapsed;
+            Visibility = Visibility.Hidden;
+        }
     }
 
     private void NudgeInsideScreenForWheel()
@@ -1045,16 +1583,17 @@ public partial class MainWindow : Window
         }
     }
 
-    private void RestoreFromNudge()
+    private void RestoreFromNudgeOrCursorSpawn()
     {
-        if (!_isNudged) return;
+        if (!_isNudged && !_spawnedAtCursor) return;
         _isNudged = false;
+        _spawnedAtCursor = false;
         Left = _restLeft;
         Top = _restTop;
     }
 
     // -------------------------------------------------------------------------
-    // Tool Workflows (Snip Auto-Hide, Delay Countdown, Clipboard, Companion Windows)
+    // Tool Workflows
     // -------------------------------------------------------------------------
 
     private async Task RunSnipWithAutoHideAsync(Action launchAction)
@@ -1062,7 +1601,8 @@ public partial class MainWindow : Window
         CollapseWheel();
         await Task.Delay(170);
 
-        if (_settings.AutoHideForSnip)
+        bool wasVisible = Visibility == Visibility.Visible;
+        if (_settings.AutoHideForSnip && wasVisible)
         {
             Visibility = Visibility.Hidden;
             await Task.Delay(90);
@@ -1070,7 +1610,7 @@ public partial class MainWindow : Window
 
         launchAction();
 
-        if (_settings.AutoHideForSnip)
+        if (_settings.AutoHideForSnip && _settings.ShowFloatingPebble)
         {
             await Task.Delay(1100);
             Visibility = Visibility.Visible;
@@ -1084,6 +1624,8 @@ public partial class MainWindow : Window
         await Task.Delay(170);
 
         _idleTimer.Stop();
+        Visibility = Visibility.Visible;
+        FloatingOrb.Visibility = Visibility.Visible;
         FloatingOrb.Opacity = 1.0;
         OrbLogoImage.Opacity = 0.35;
         OrbCountdownText.Visibility = Visibility.Visible;
@@ -1104,9 +1646,12 @@ public partial class MainWindow : Window
         await Task.Delay(110);
         ToolLauncher.LaunchSnipRegion();
 
-        await Task.Delay(1100);
-        Visibility = Visibility.Visible;
-        ResetIdleFadeTimer();
+        if (_settings.ShowFloatingPebble)
+        {
+            await Task.Delay(1100);
+            Visibility = Visibility.Visible;
+            ResetIdleFadeTimer();
+        }
     }
 
     private void StripClipboardFormatting()
@@ -1136,7 +1681,7 @@ public partial class MainWindow : Window
         {
             if (!string.IsNullOrWhiteSpace(hex))
             {
-                ShowToast($"Copied {hex}", ColorFromHex(hex));
+                ShowToast($"Copied {hex}", SafeParseColor(hex, "#38BDF8"));
             }
         });
         picker.Show();
@@ -1180,11 +1725,10 @@ public partial class MainWindow : Window
 
     private void PositionCompanionWindow(Window companion, double width, double height)
     {
-        double orbCenterX = _restLeft + WindowSize / 2.0;
-        double orbCenterY = _restTop + WindowSize / 2.0;
+        double orbCenterX = Left + WindowSize / 2.0;
+        double orbCenterY = Top + WindowSize / 2.0;
         var workArea = SystemParameters.WorkArea;
 
-        // Place to the left of the orb if orb is on the right half of screen, otherwise to the right
         double targetLeft = orbCenterX > (workArea.Left + workArea.Width / 2.0)
             ? orbCenterX - width - 48
             : orbCenterX + 48;
@@ -1246,7 +1790,7 @@ public partial class MainWindow : Window
             _restTop = Top;
             SaveCurrentOrbCenter();
         }
-        else
+        else if (!_isPaused)
         {
             ExpandWheel(WheelMode.Main);
         }
@@ -1255,14 +1799,13 @@ public partial class MainWindow : Window
     private void FloatingOrb_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
-        // Quick right-click on collapsed orb jumps straight to Snipping Tool sub-wheel!
-        ExpandWheel(WheelMode.Snip);
+        if (!_isPaused) ExpandWheel(WheelMode.Snip);
     }
 
     private void FloatingOrb_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
     {
         _idleTimer.Stop();
-        AnimateOpacity(FloatingOrb, 1.0, 160);
+        AnimateOpacity(FloatingOrb, _isPaused ? 0.55 : 1.0, 160);
         AnimateOpacity(OrbHoverGlow, 1.0, 200);
         AnimateScale(OrbScale, 1.11, 180, bounce: true);
     }
@@ -1314,6 +1857,8 @@ public partial class MainWindow : Window
 
     public void ShowToast(string message, MediaColor? dotColor = null)
     {
+        if (Visibility != Visibility.Visible) return;
+
         ToastText.Text = message;
         ToastDot.Fill = new SolidColorBrush(dotColor ?? ColorFromHex("#38BDF8"));
         ToastPill.Visibility = Visibility.Visible;
@@ -1339,7 +1884,7 @@ public partial class MainWindow : Window
     private void ResetIdleFadeTimer()
     {
         _idleTimer.Stop();
-        if (_settings.IdleFadeEnabled && !_isExpanded)
+        if (_settings.IdleFadeEnabled && !_isExpanded && !_isPaused && _settings.ShowFloatingPebble)
         {
             _idleTimer.Start();
         }
@@ -1367,9 +1912,23 @@ public partial class MainWindow : Window
     private static MediaColor ColorFromHex(string hex) =>
         (MediaColor)System.Windows.Media.ColorConverter.ConvertFromString(hex);
 
+    private static MediaColor SafeParseColor(string? hex, string fallbackHex)
+    {
+        if (!string.IsNullOrWhiteSpace(hex))
+        {
+            try
+            {
+                return ColorFromHex(hex.Trim());
+            }
+            catch { }
+        }
+        return ColorFromHex(fallbackHex);
+    }
+
     public void CleanupAndClose()
     {
         _outsideClickWatcher?.Dispose();
+        _middleMouseWatcher?.Dispose();
         if (_hwndSource is not null)
         {
             NativeInput.UnregisterHotKey(_hwndSource.Handle, HotkeyId);
